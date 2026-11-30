@@ -203,6 +203,9 @@ pub fn apply_action(hwnd: HWND, action: Action) {
             view::refresh(hwnd);
         }
         Action::DeleteFile => {
+            if !confirm_remote_delete(hwnd, &current_paths()) {
+                return;
+            }
             let failure = state::with_state(|state| state.delete_current().err()).flatten();
             fail_to_notice(hwnd, failure);
         }
@@ -251,6 +254,15 @@ pub fn apply_action(hwnd: HWND, action: Action) {
             let Some(rows) = chosen_rows(hwnd) else {
                 return;
             };
+            let paths: Vec<PathBuf> = state::read_state(|state| {
+                rows.iter()
+                    .filter_map(|&row| state.photos.path_at(row).cloned())
+                    .collect()
+            })
+            .unwrap_or_default();
+            if !confirm_remote_delete(hwnd, &paths) {
+                return;
+            }
             let failure = state::with_state(|state| state.delete_many(&rows)).flatten();
             fail_to_notice(hwnd, failure);
         }
@@ -278,6 +290,47 @@ pub fn apply_action(hwnd: HWND, action: Action) {
     }
 }
 
+/// The paths a delete of the shown image would remove.
+fn current_paths() -> Vec<PathBuf> {
+    state::read_state(|state| state.photos.current().cloned().into_iter().collect())
+        .unwrap_or_default()
+}
+
+/// How many of the paths are on network shares, where the Recycle Bin cannot hold them, so
+/// they would be deleted directly; `None` when none is remote.
+fn remote_delete_warning(paths: &[PathBuf]) -> Option<usize> {
+    let remote = paths.iter().filter(|path| state::is_remote(path)).count();
+    (remote > 0).then_some(remote)
+}
+
+/// Asks before a delete that would reach the network; `true` when it may go on.
+fn confirm_remote_delete(hwnd: HWND, paths: &[PathBuf]) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MessageBoxW, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OKCANCEL,
+    };
+
+    // The setting answers the question once and for all: no warning, straight delete.
+    if state::read_state(|state| state.knobs.delete_network_without_warning) == Some(true) {
+        return true;
+    }
+    let Some(remote) = remote_delete_warning(paths) else {
+        return true;
+    };
+    let text = w32::wide(&format!(
+        "{remote} of the selected images are on network shares. The Recycle Bin cannot hold \
+         them, so they will be deleted directly. Delete anyway?"
+    ));
+    let answer = unsafe {
+        MessageBoxW(
+            Some(hwnd),
+            windows::core::PCWSTR(text.as_ptr()),
+            windows::core::w!("RustedGlass delete"),
+            MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
+        )
+    };
+    answer == IDOK
+}
+
 mod keys;
 use keys::ctrl_down;
 pub use keys::{on_key, shift_held, SHORTCUT_GROUPS};
@@ -287,3 +340,33 @@ use pointer::{chosen_path, chosen_rows};
 pub use pointer::{on_drag, on_drag_end, on_drop, on_wheel, show_menu};
 mod panels;
 use panels::{ask_rename, open_panel, save_as, settle_file_selection};
+
+#[cfg(test)]
+mod tests {
+    use super::{confirm_remote_delete, remote_delete_warning};
+    use std::path::PathBuf;
+    use windows::Win32::Foundation::HWND;
+
+    #[test]
+    fn only_network_paths_raise_the_delete_warning() {
+        let local = PathBuf::from(r"C:\Pictures\a.png");
+        let remote = PathBuf::from(r"\\server\share\a.png");
+        assert_eq!(remote_delete_warning(&[]), None);
+        assert_eq!(remote_delete_warning(&[local.clone()]), None);
+        assert_eq!(remote_delete_warning(&[remote.clone()]), Some(1));
+        assert_eq!(remote_delete_warning(&[local, remote]), Some(1));
+    }
+
+    #[test]
+    fn the_setting_lets_a_network_delete_skip_its_warning() {
+        let mut viewer = crate::state::State::new(crate::test_path("unused-config.json"), &[]);
+        viewer.knobs.delete_network_without_warning = true;
+        crate::state::install(viewer);
+        // The UNC path would otherwise raise the blocking question; the setting
+        // must answer it before any box can show.
+        assert!(confirm_remote_delete(
+            HWND(std::ptr::null_mut()),
+            &[PathBuf::from(r"\\server\share\a.png")]
+        ));
+    }
+}

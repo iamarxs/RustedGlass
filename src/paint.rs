@@ -101,8 +101,9 @@ pub unsafe fn paint(hwnd: HWND) {
                     if let Some(notice) = state.notice.as_deref() {
                         let saved = SaveDC(hdc);
                         if saved != 0 {
-                            if SetViewportOrgEx(hdc, width / 2, 0, None).as_bool() {
-                                status(hdc, ((width - width / 2).max(0) as u32, area.1), notice);
+                            let x = crate::view::split_x(width, state);
+                            if SetViewportOrgEx(hdc, x, 0, None).as_bool() {
+                                status(hdc, ((width - x).max(0) as u32, area.1), notice);
                             }
                             let _ = RestoreDC(hdc, saved);
                         }

@@ -126,6 +126,40 @@ fn legacy_zoom_step_preserves_config_precedence() {
 }
 
 #[test]
+fn a_settings_file_from_before_the_latest_format_loads_silently_and_upgrades() {
+    let dir = crate::test_path("ig_cfg_test_upgrade");
+    fs::create_dir_all(&dir).unwrap();
+    write_json(
+        &dir,
+        CONFIG_USER,
+        r#"{"_Metadata":{"ConfigVersion":1.0},"ZoomSpeed":9}"#,
+    );
+
+    // A 1.0 file only lacks keys, which default: it loads without a warning path.
+    let mut cfg = Config::load(dir.join(CONFIG_USER), &[]);
+    assert_eq!(cfg.incompatible_user_path, None);
+    assert_eq!(cfg.get_f64("ZoomSpeed", 3.0), 9.0);
+    assert_eq!(cfg.get_f64(crate::view::PANE_PERCENT_KEY, 50.0), 50.0);
+
+    // A save writes the touched keys and stamps the file with the current format.
+    cfg.set(crate::view::PANE_PERCENT_KEY, Value::from(65.0f64));
+    cfg.save_user().unwrap();
+    let written = read_file(&dir.join(CONFIG_USER)).expect("saved user file");
+    assert_eq!(written[crate::view::PANE_PERCENT_KEY], Value::from(65.0f64));
+    assert_eq!(
+        written["_Metadata"]["ConfigVersion"],
+        Value::from(SPEC_VERSION)
+    );
+    assert_eq!(
+        written["ZoomSpeed"].as_f64(),
+        Some(9.0),
+        "untouched keys stay"
+    );
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn saving_a_missing_file_creates_it_with_metadata() {
     let dir = crate::test_path("ig_cfg_test_new");
     fs::create_dir_all(&dir).unwrap();
@@ -139,7 +173,7 @@ fn saving_a_missing_file_creates_it_with_metadata() {
     assert_eq!(written["ThumbnailSize"], Value::from(96u64));
     assert_eq!(
         written["_Metadata"]["ConfigVersion"],
-        Value::from(SPEC_VERSION as f64)
+        Value::from(SPEC_VERSION)
     );
 
     fs::remove_dir_all(&dir).ok();

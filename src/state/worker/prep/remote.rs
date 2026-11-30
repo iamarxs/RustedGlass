@@ -24,7 +24,7 @@ pub(super) fn safe_playlist_path(path: &Path) -> bool {
         )
 }
 
-pub(super) fn is_remote(path: &Path) -> bool {
+pub(crate) fn is_remote(path: &Path) -> bool {
     match path.components().next() {
         Some(Component::Prefix(prefix)) => match prefix.kind() {
             Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,

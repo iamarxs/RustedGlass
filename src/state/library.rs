@@ -10,6 +10,16 @@ impl State {
         self.photos.reset_random_pass();
     }
 
+    /// The splitter's answer: the playlist pane's new share of the window, in whole
+    /// percent, clamped and marked for saving. The share — not a pixel width — is
+    /// stored, so resizing the window never alters the pane.
+    pub fn set_playlist_percent(&mut self, percent: f64) {
+        let percent = crate::view::clamp_playlist_percent(percent);
+        self.playlist_percent = percent;
+        self.config
+            .set(crate::view::PANE_PERCENT_KEY, Value::from(percent as u64));
+    }
+
     /// Replace the playlist with supported paths from the picker or drop.
     pub fn open_files(&mut self, paths: &[PathBuf]) {
         if self.worker.is_some() {

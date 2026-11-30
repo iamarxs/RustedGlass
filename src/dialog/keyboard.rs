@@ -213,8 +213,12 @@ mod tests {
         assert_eq!(accessible_label(BASE_ID), Some("Show toolbar"));
         assert_eq!(accessible_label(BASE_ID + 1), Some("Always open maximized"));
         assert_eq!(
-            accessible_label(BASE_ID + ROWS.len() - 1),
+            accessible_label(BASE_ID + ROWS.len() - 2),
             Some("Pan speed")
+        );
+        assert_eq!(
+            accessible_label(BASE_ID + ROWS.len() - 1),
+            Some("Allow deleting network files without warnings")
         );
         // Buttons already speak their own window text.
         assert_eq!(accessible_label(PICK_BASE), None);

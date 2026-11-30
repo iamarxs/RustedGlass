@@ -41,7 +41,8 @@ fn shell_file<T>(
     result.map_err(|error| format!("{path:?}: {error}"))
 }
 
-/// Sends an image file to the Windows Recycle Bin.
+/// Sends an image file to the Windows Recycle Bin. A file on a network share is deleted
+/// directly instead, because no Recycle Bin holds it; the caller warns first (input.rs).
 pub fn delete(path: &Path) -> Result<(), String> {
     if !path.is_file() {
         return Err(format!("{path:?} is not a file"));

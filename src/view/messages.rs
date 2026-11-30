@@ -116,6 +116,9 @@ pub(super) unsafe extern "system" fn wndproc(
                 LRESULT(0)
             }
             WM_LBUTTONDOWN => {
+                if splitter::begin(hwnd, w32::pointer_x(lparam)) {
+                    return LRESULT(0);
+                }
                 if zoom_overlay::click(hwnd, lparam) {
                     return LRESULT(0);
                 }
@@ -133,14 +136,22 @@ pub(super) unsafe extern "system" fn wndproc(
                 LRESULT(0)
             }
             WM_MOUSEMOVE => {
+                if splitter::move_drag(hwnd, w32::pointer_x(lparam)) {
+                    return LRESULT(0);
+                }
                 if wparam.0 & 1 != 0 && !input::panel_open() {
                     input::on_drag(hwnd, lparam);
                 }
                 LRESULT(0)
             }
             WM_LBUTTONUP => {
+                splitter::end();
                 let _ = ReleaseCapture();
                 input::on_drag_end();
+                LRESULT(0)
+            }
+            windows::Win32::UI::WindowsAndMessaging::WM_CAPTURECHANGED => {
+                splitter::end();
                 LRESULT(0)
             }
             WM_RBUTTONUP | input::ROW_MENU => {
@@ -313,6 +324,12 @@ pub(super) unsafe extern "system" fn wndproc(
                 });
                 PostQuitMessage(0);
                 LRESULT(0)
+            }
+            windows::Win32::UI::WindowsAndMessaging::WM_SETCURSOR => {
+                if splitter::set_cursor(hwnd) {
+                    return LRESULT(1);
+                }
+                DefWindowProcW(hwnd, message, wparam, lparam)
             }
             _ => DefWindowProcW(hwnd, message, wparam, lparam),
         }

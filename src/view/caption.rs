@@ -84,6 +84,38 @@ mod tests {
     }
 
     #[test]
+    fn playlist_percent_moves_the_split_point() {
+        let mut state = crate::state::State::new(crate::test_path("unused-config.json"), &[]);
+        let area = (1000, 500);
+        state.dialog = Dialog::None;
+        state.playlist_visible = true;
+        // The configured default is today's half.
+        assert_eq!(crate::view::split_x(1000, &state), 500);
+        state.playlist_percent = 30.0;
+        assert_eq!(crate::view::image_area(area, &state), (300, 500));
+        state.playlist_percent = 70.0;
+        assert_eq!(crate::view::image_area(area, &state), (700, 500));
+        state.playlist_percent = 80.0;
+        assert_eq!(crate::view::image_area(area, &state), (800, 500));
+        state.playlist_percent = 20.0;
+        assert_eq!(crate::view::split_x(1000, &state), 200);
+        // An odd pixel goes to the list, never past the window.
+        state.playlist_percent = 50.0;
+        assert_eq!(crate::view::split_x(1001, &state), 500);
+        assert_eq!(crate::view::split_x(1, &state), 0);
+    }
+
+    #[test]
+    fn playlist_percent_is_clamped_into_the_pane_bounds() {
+        assert_eq!(crate::view::clamp_playlist_percent(50.0), 50.0);
+        assert_eq!(crate::view::clamp_playlist_percent(20.0), 20.0);
+        assert_eq!(crate::view::clamp_playlist_percent(80.0), 80.0);
+        assert_eq!(crate::view::clamp_playlist_percent(0.0), 20.0);
+        assert_eq!(crate::view::clamp_playlist_percent(100.0), 80.0);
+        assert_eq!(crate::view::clamp_playlist_percent(f64::NAN), 50.0);
+    }
+
+    #[test]
     fn file_sizes_switch_to_megabytes_at_one_megabyte() {
         assert_eq!(super::file_size(305_439), "298.28 KB");
         assert_eq!(super::file_size(1024 * 1024), "1.00 MB");

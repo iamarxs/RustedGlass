@@ -138,6 +138,31 @@ unsafe extern "system" fn list_proc(
 ) -> LRESULT {
     unsafe {
         match message {
+            windows::Win32::UI::WindowsAndMessaging::WM_SETCURSOR => {
+                // The list's left edge is the splitter's other side; without this the
+                // sizing arrow never shows there and a press starts a marquee.
+                if let Ok(parent) = GetParent(hwnd) {
+                    if crate::view::splitter::set_cursor(parent) {
+                        return LRESULT(1);
+                    }
+                }
+            }
+            windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONDOWN => {
+                if let Ok(parent) = GetParent(hwnd) {
+                    let mut point = windows::Win32::Foundation::POINT {
+                        x: w32::pointer_x(lparam),
+                        y: w32::pointer_y(lparam),
+                    };
+                    let _ = windows::Win32::Graphics::Gdi::MapWindowPoints(
+                        Some(hwnd),
+                        Some(parent),
+                        std::slice::from_mut(&mut point),
+                    );
+                    if crate::view::splitter::begin(parent, point.x) {
+                        return LRESULT(0);
+                    }
+                }
+            }
             windows::Win32::UI::WindowsAndMessaging::WM_NOTIFY => {
                 if let Some(result) = playlist::header_notify(hwnd, lparam) {
                     return result;

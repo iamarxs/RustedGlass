@@ -26,6 +26,7 @@ mod queue;
 mod tests;
 mod wake;
 
+pub(crate) use prep::is_remote;
 use prep::PrepRequest;
 pub use prep::{PreparedImport, Source};
 use queue::Lane;

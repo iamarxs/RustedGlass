@@ -17,7 +17,8 @@ mod progressive;
 mod remote;
 mod runner;
 mod verify;
-use remote::{is_remote, safe_playlist_path};
+pub(crate) use remote::is_remote;
+use remote::safe_playlist_path;
 pub(super) use runner::lane;
 
 mod spec;

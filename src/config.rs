@@ -15,7 +15,11 @@ pub const CONFIG_CMD_PREFIX: &str = "-p:";
 pub const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 pub const ALWAYS_MAXIMIZED: &str = "EnableMainWindowMaximized";
 pub const FILES_MAXIMIZED: &str = "OpenImagesMaximized";
-pub const SPEC_VERSION: f32 = 1.0;
+/// The settings format this build writes; a save stamps it into `_Metadata`.
+pub const SPEC_VERSION: f64 = 1.1;
+/// The oldest file this build still reads silently: anything at or above it only
+/// lacks keys, which default, so no older-format warning is warranted.
+const MIN_COMPAT_VERSION: f64 = 1.0;
 
 /// Values from the selected user file and command-line overrides.
 pub struct Config {
@@ -62,6 +66,12 @@ impl Config {
         self.overrides
             .get(&folded)
             .or_else(|| self.values.get(&folded))
+    }
+
+    /// Whether the loaded config file itself has no value for `key` — the CLI
+    /// overrides and defaults are not it.
+    pub fn user_lacks(&self, key: &str) -> bool {
+        !self.values.contains_key(&key.to_lowercase())
     }
 
     /// Reads a boolean setting, or `default` when absent or not a bool.
@@ -130,14 +140,20 @@ impl Config {
             _ => serde_json::Map::new(),
         };
 
-        if !object.contains_key("_Metadata") {
-            object.insert(
-                "_Metadata".to_string(),
-                Value::Object(serde_json::Map::from_iter([(
-                    "ConfigVersion".to_string(),
-                    Value::from(SPEC_VERSION as f64),
-                )])),
-            );
+        // Every save stamps the file with the format this build writes.
+        match object.get_mut("_Metadata").map(Value::as_object_mut) {
+            Some(Some(metadata)) => {
+                metadata.insert("ConfigVersion".to_string(), Value::from(SPEC_VERSION));
+            }
+            _ => {
+                object.insert(
+                    "_Metadata".to_string(),
+                    Value::Object(serde_json::Map::from_iter([(
+                        "ConfigVersion".to_string(),
+                        Value::from(SPEC_VERSION),
+                    )])),
+                );
+            }
         }
 
         object.retain(|key, _| !self.dirty.contains_key(&key.to_lowercase()));
@@ -222,15 +238,17 @@ pub fn read_user_file(path: &Path) -> Result<Option<Value>, String> {
     Ok(Some(value))
 }
 
-/// A layer without readable `_Metadata.ConfigVersion` counts as current.
+/// A layer without readable `_Metadata.ConfigVersion` counts as current. Files from
+/// before the latest format still load without warnings — they only miss keys,
+/// which default — and a save writes the current format back.
 fn is_compatible(layer: &Value) -> bool {
     let version = layer
         .get("_Metadata")
         .and_then(|m| m.get("ConfigVersion"))
         .and_then(Value::as_f64)
-        .unwrap_or(SPEC_VERSION as f64);
+        .unwrap_or(MIN_COMPAT_VERSION as f64);
 
-    version >= SPEC_VERSION as f64
+    version >= MIN_COMPAT_VERSION
 }
 
 /// Top-level properties, lower-cased key -> value; the first occurrence of a name wins.

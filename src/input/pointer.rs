@@ -248,7 +248,9 @@ mod tests {
 fn on_pane(hwnd: HWND, point: POINT, state: &state::State) -> bool {
     let (width, _) = unsafe { w32::client_size(hwnd) };
     let band = tools::BAND_HEIGHT * i32::from(state.toolbar_visible);
-    state.playlist_visible && point.x >= width as i32 / 2 && point.y >= band
+    state.playlist_visible
+        && point.x >= crate::view::split_x(width as i32, state)
+        && point.y >= band
 }
 
 /// A drop on the playlist pane appends. A drop on the image opens its content.

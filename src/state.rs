@@ -43,6 +43,8 @@ pub struct Knobs {
     pub zoom_mode: ZoomMode,
     pub loop_back: bool,
     pub free_pan: bool,
+    /// Network deletes skip the "deleted directly" warning; the Recycle Bin never held them.
+    pub delete_network_without_warning: bool,
     pub pan_speed: i32,
     pub zoom_step_percent: f64,
     pub start_fullscreen: bool,
@@ -70,6 +72,8 @@ impl Knobs {
                 .unwrap_or(ZoomMode::AutoZoom),
             loop_back: config.get_bool("EnableLoopBackNavigation", true),
             free_pan: config.get_bool("EnableFreePan", false),
+            delete_network_without_warning: config
+                .get_bool("AllowDeletingNetworkFilesWithoutWarning", false),
             // clamped so a huge config value cannot overflow the pan offset in the window proc
             pan_speed: config.get_f64("PanSpeed", 20.0).clamp(1.0, 1000.0) as i32,
             zoom_step_percent: config.zoom_step_percent(),
@@ -155,6 +159,8 @@ pub struct State {
     pub toolbar_visible: bool,
     /// The playlist is shown over the picture. It is a view, so nothing of it is saved.
     pub playlist_visible: bool,
+    /// The share of the window width the picture keeps while the playlist is shown.
+    pub playlist_percent: f64,
     pub zoom_mode: ZoomMode,
     pub slide_revision: u64,
     inspection: Option<inspection::Inspection>,
@@ -189,11 +195,23 @@ impl State {
     }
 
     fn build(config_path: PathBuf, args: &[String], worker: Option<worker::Worker>) -> State {
-        let config = Config::load(config_path, args);
+        let mut config = Config::load(config_path, args);
         let knobs = Knobs::from(&config);
         let toolbar_visible = knobs.show_toolbar;
         let zoom_mode = knobs.zoom_mode;
         let start_maximized = config.get_bool(crate::config::ALWAYS_MAXIMIZED, false);
+        let playlist_percent = crate::view::clamp_playlist_percent(config.get_f64(
+            crate::view::PANE_PERCENT_KEY,
+            crate::view::DEFAULT_PANE_PERCENT,
+        ));
+        // A config from before the knob existed gains it silently: marked for the
+        // next save, never warned about.
+        if config.user_lacks(crate::view::PANE_PERCENT_KEY) {
+            config.set(
+                crate::view::PANE_PERCENT_KEY,
+                Value::from(playlist_percent as u64),
+            );
+        }
         let mut state = State {
             config,
             knobs,
@@ -233,6 +251,7 @@ impl State {
             drag: None,
             toolbar_visible,
             playlist_visible: false,
+            playlist_percent,
             zoom_mode,
             slide_revision: 0,
             inspection: None,
@@ -360,5 +379,6 @@ mod library;
 mod slideshow;
 mod undo;
 mod worker;
+pub(crate) use worker::is_remote;
 use worker::Source;
 pub(crate) use worker::BACKGROUND_READY;

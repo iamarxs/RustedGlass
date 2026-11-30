@@ -41,6 +41,12 @@ const SLIDESHOW_TIMER: usize = 1;
 const FRAME_TIMER: usize = 2;
 const NAV_TIMER: usize = 3;
 const NOTICE_TIMER: usize = 4;
+/// The playlist pane's share of the window width, in whole percent: the stored
+/// config value is a share, so resizing the window never alters it.
+pub const PANE_PERCENT_KEY: &str = "PlaylistPanePercent";
+pub const DEFAULT_PANE_PERCENT: f64 = 50.0;
+const MIN_PANE_PERCENT: f64 = 20.0;
+const MAX_PANE_PERCENT: f64 = 80.0;
 /// Slow fallback if Win32 cannot post a wake-up or dispatches it during a nested state borrow.
 const EVENT_TIMER: usize = 6;
 
@@ -128,13 +134,30 @@ fn layout_controls(hwnd: HWND) {
     });
 }
 
-/// The picture uses the left half while the playlist is visible.
+/// The picture uses the left part while the playlist is visible.
 pub(crate) fn image_area(area: (u32, u32), state: &state::State) -> (u32, u32) {
     if state.playlist_visible && state.dialog == Dialog::None {
-        (area.0 / 2, area.1)
+        (split_x(area.0 as i32, state).max(0) as u32, area.1)
     } else {
         area
     }
+}
+
+/// Keeps the picture between a fifth and four fifths of the window, so neither pane
+/// can close.
+pub fn clamp_playlist_percent(percent: f64) -> f64 {
+    // NaN or a missing value falls back to the default half.
+    let percent = if percent.is_nan() {
+        DEFAULT_PANE_PERCENT
+    } else {
+        percent
+    };
+    percent.round().clamp(MIN_PANE_PERCENT, MAX_PANE_PERCENT)
+}
+
+/// The one split point between the picture and the playlist: where the list starts.
+pub fn split_x(width: i32, state: &state::State) -> i32 {
+    ((width as f64 * state.playlist_percent / 100.0) as i32).min(width)
 }
 
 unsafe fn arm(hwnd: HWND, id: usize, delay: u32) {
@@ -282,6 +305,7 @@ pub fn expire_notice(hwnd: HWND) {
 }
 
 mod messages;
+pub(crate) mod splitter;
 use messages::wndproc;
 mod background;
 mod settings;

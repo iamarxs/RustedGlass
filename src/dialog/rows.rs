@@ -135,4 +135,11 @@ pub(super) const ROWS: &[Row] = &[
         kind: Kind::TextField,
         default: "20",
     },
+    Row {
+        key: "AllowDeletingNetworkFilesWithoutWarning",
+        label: "Allow deleting network files without warnings",
+        tooltip: "Network files are deleted directly without Recycle Bin because of Windows' behavior",
+        kind: Kind::CheckBox,
+        default: "false",
+    },
 ];

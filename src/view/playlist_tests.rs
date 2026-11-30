@@ -352,3 +352,145 @@ fn playlist_columns_sort_and_remove_duplicates_through_native_notifications() {
     }
     fs::remove_dir(directory).unwrap();
 }
+
+#[test]
+fn a_press_on_the_lists_edge_of_the_splitter_resizes_too() {
+    use windows::Win32::Foundation::LPARAM;
+
+    // The empty playlist at launch: the list's left edge is the only visible seam,
+    // so that is what gets grabbed.
+    let directory = crate::test_path("splitter-list-edge");
+    fs::create_dir_all(&directory).unwrap();
+    let mut viewer = state::State::new(directory.join("test.json"), &[]);
+    viewer.playlist_visible = true;
+    state::install(viewer);
+    let owner = TestWindow(unsafe { create_window() }.unwrap());
+    playlist::show(owner.0);
+    refresh(owner.0);
+    let list =
+        unsafe { FindWindowExW(Some(owner.0), None, w!("SysListView32"), PCWSTR::null()) }.unwrap();
+    let (width, height) = unsafe { w32::client_size(owner.0) };
+    let (width, height) = (width as i32, height as i32);
+    let lp = |x: i32, y: i32| LPARAM((((y as isize) & 0xFFFF) << 16) | ((x as isize) & 0xFFFF));
+
+    // The press lands one pixel inside the list; the capture moves to the owner, so
+    // the drag runs there and no marquee can start.
+    let _ = unsafe {
+        SendMessageW(
+            list,
+            WM_LBUTTONDOWN,
+            Some(WPARAM(1)),
+            Some(lp(1, height / 2)),
+        )
+    };
+    let _ = unsafe {
+        SendMessageW(
+            owner.0,
+            WM_MOUSEMOVE,
+            Some(WPARAM(1)),
+            Some(lp(width * 3 / 10, height / 2)),
+        )
+    };
+    let _ = unsafe { SendMessageW(owner.0, WM_LBUTTONUP, None, Some(lp(width * 3 / 10, 0))) };
+    let percent = state::read_state(|viewer| viewer.playlist_percent).unwrap();
+    assert_eq!(percent, 30.0, "the list's edge of the splitter resizes too");
+    assert_eq!(
+        state::read_state(|viewer| viewer.photos.len()).unwrap(),
+        0,
+        "the playlist stays empty"
+    );
+
+    drop(owner);
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn dragging_the_splitter_resizes_the_pane() {
+    use windows::Win32::Foundation::{POINT, RECT};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+
+    let directory = crate::test_path("splitter-drag");
+    fs::create_dir_all(&directory).unwrap();
+    let mut viewer = state::State::new(directory.join("test.json"), &[]);
+    viewer.playlist_visible = true;
+    state::install(viewer);
+    let owner = TestWindow(unsafe { create_window() }.unwrap());
+    playlist::show(owner.0);
+    let (width, height) = unsafe { w32::client_size(owner.0) };
+    let (width, height) = (width as i32, height as i32);
+    let start = state::read_state(|viewer| super::split_x(width as i32, viewer)).unwrap();
+
+    // press on the band, drag to 30% of the client width, release
+    let lp = |x: i32, y: i32| LPARAM((((y as isize) & 0xFFFF) << 16) | ((x as isize) & 0xFFFF));
+    let _ = unsafe {
+        SendMessageW(
+            owner.0,
+            WM_LBUTTONDOWN,
+            Some(WPARAM(1)),
+            Some(lp(start, height / 2)),
+        )
+    };
+    let _ = unsafe {
+        SendMessageW(
+            owner.0,
+            WM_MOUSEMOVE,
+            Some(WPARAM(1)),
+            Some(lp(width * 3 / 10, height / 2)),
+        )
+    };
+    let _ = unsafe { SendMessageW(owner.0, WM_LBUTTONUP, None, Some(lp(width * 3 / 10, 0))) };
+
+    let percent = state::read_state(|viewer| viewer.playlist_percent).unwrap();
+    assert!((percent - 30.0).abs() < 0.5, "the drag set {percent}");
+
+    // a second drag past the floor clamps at 20%
+    let start = state::read_state(|viewer| super::split_x(width as i32, viewer)).unwrap();
+    let _ = unsafe {
+        SendMessageW(
+            owner.0,
+            WM_LBUTTONDOWN,
+            Some(WPARAM(1)),
+            Some(lp(start, height / 2)),
+        )
+    };
+    let _ = unsafe {
+        SendMessageW(
+            owner.0,
+            WM_MOUSEMOVE,
+            Some(WPARAM(1)),
+            Some(lp(width / 10, height / 2)),
+        )
+    };
+    let _ = unsafe { SendMessageW(owner.0, WM_LBUTTONUP, None, Some(lp(width / 10, 0))) };
+    let percent = state::read_state(|viewer| viewer.playlist_percent).unwrap();
+    assert_eq!(percent, super::clamp_playlist_percent(10.0));
+
+    // the list now starts at the stored split, in whole client pixels
+    let split = state::read_state(|viewer| super::split_x(width as i32, viewer)).unwrap();
+    let mut origin = POINT::default();
+    let _ = unsafe { ClientToScreen(owner.0, &mut origin) };
+    let list =
+        unsafe { FindWindowExW(Some(owner.0), None, w!("SysListView32"), PCWSTR::null()) }.unwrap();
+    let mut frame = RECT::default();
+    let _ = unsafe { GetWindowRect(list, &mut frame) };
+    assert!((frame.left - (origin.x + split)).abs() <= 2);
+
+    // two quick presses at the same band spot reset the pane to half
+    for _ in 0..2 {
+        let _ = unsafe {
+            SendMessageW(
+                owner.0,
+                WM_LBUTTONDOWN,
+                Some(WPARAM(1)),
+                Some(lp(split, height / 2)),
+            )
+        };
+        let _ = unsafe { SendMessageW(owner.0, WM_LBUTTONUP, None, Some(lp(split, 0))) };
+    }
+    let percent = state::read_state(|viewer| viewer.playlist_percent).unwrap();
+    assert_eq!(percent, 50.0, "a double press on the band resets to half");
+
+    drop(owner);
+    let _ = fs::remove_dir_all(&directory);
+}

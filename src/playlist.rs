@@ -148,11 +148,14 @@ pub fn resize(width: i32, height: i32) {
     if list == NO_LIST {
         return;
     }
-    let shown = state::with_state(|state| {
-        state.playlist_visible && state.dialog == crate::dialog::Dialog::None
+    let shown_x = state::with_state(|state| {
+        (
+            state.playlist_visible && state.dialog == crate::dialog::Dialog::None,
+            crate::view::split_x(width, state),
+        )
     })
-    .unwrap_or(false);
-    if !shown {
+    .unwrap_or((false, width / 2));
+    if !shown_x.0 {
         listdraw::end_drag();
         unsafe {
             let _ = ShowWindow(list, SW_HIDE);
@@ -161,8 +164,8 @@ pub fn resize(width: i32, height: i32) {
     }
     let top = band_top();
     unsafe {
-        // The picture keeps the left half; the odd pixel goes to the list.
-        let (x, list_width) = (width / 2, width - width / 2);
+        // The picture keeps the left part; the odd pixel goes to the list.
+        let (x, list_width) = (shown_x.1, width - shown_x.1);
         // The columns keep the widths the header was last given; the rows just move.
         let _ = ShowWindow(list, SW_SHOWNA);
         let _ = SetWindowPos(
