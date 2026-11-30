@@ -97,7 +97,8 @@ impl State {
     /// Selects an image for navigation. The caller loads it after coalescing rapid input.
     pub fn step(&mut self, delta: i32) -> bool {
         if self.photos.is_empty() {
-            self.message = Some(String::from("No images in this folder"));
+            // A notice, so it expires on its own timer.
+            self.notice = Some(String::from("No images in this folder"));
             return false;
         }
 

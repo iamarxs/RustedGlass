@@ -141,10 +141,10 @@ fn a_seeded_row_needs_no_read_for_a_stat_sort() {
     let revision = photos.rows_token();
     let mut cache = Cache::default();
     cache.sync(&photos);
-    let seeds: Vec<(PathBuf, FileFacts)> = (0..2)
+    let seeds: Vec<(PathBuf, Details)> = (0..2)
         .filter_map(|row| photos.path_at(row))
         .cloned()
-        .map(|path| (path, facts()))
+        .map(|path| (path, Details::from_facts(facts())))
         .collect();
     cache.seed(&photos, seeds);
     cache.set_sort(Some(SortFetch::new(revision, photos.len(), false)));
@@ -166,7 +166,7 @@ fn a_seeded_row_is_re_requested_for_a_header_sort() {
         photos
             .visible_rows()
             .cloned()
-            .map(|path| (path, facts()))
+            .map(|path| (path, Details::from_facts(facts())))
             .collect(),
     );
     cache.set_sort(Some(SortFetch::new(revision, photos.len(), true)));
@@ -185,7 +185,7 @@ fn showing_a_header_column_restarts_prefetch_with_the_existing_facts() {
         photos
             .visible_rows()
             .cloned()
-            .map(|path| (path, facts()))
+            .map(|path| (path, Details::from_facts(facts())))
             .collect(),
     );
     assert!(cache.prefetch(&photos, false).1.is_empty());
@@ -291,7 +291,7 @@ fn a_header_read_upgrades_a_seeded_entry_and_is_not_downgraded_afterwards() {
     let revision = photos.rows_token();
     let mut cache = Cache::default();
     cache.sync(&photos);
-    cache.seed(&photos, vec![(path.clone(), facts())]);
+    cache.seed(&photos, vec![(path.clone(), Details::from_facts(facts()))]);
     assert!(
         cache
             .entries
@@ -359,6 +359,137 @@ fn stale_result_frees_the_lane_but_is_not_cached() {
 }
 
 #[test]
+fn saved_rows_answer_the_columns_without_a_background_read() {
+    let photos = list_of(2);
+    let mut checked = Cache::default();
+    let with_dimensions = |path: PathBuf| {
+        (
+            path,
+            Details::from_saved(Some(4), Some(3), Some("png".into()), Some(1), Some(1)),
+        )
+    };
+    checked.seed(
+        &photos,
+        photos
+            .visible_rows()
+            .cloned()
+            .map(with_dimensions)
+            .collect(),
+    );
+    assert!(
+        checked.prefetch(&photos, true).1.is_empty(),
+        "the checked save answers the header columns"
+    );
+
+    // A row saved without dimensions is trusted too: the background pass never
+    // re-checks what a playlist wrote, blanks included.
+    let mut stat_only = Cache::default();
+    stat_only.seed(
+        &photos,
+        photos
+            .visible_rows()
+            .cloned()
+            .map(|path| {
+                (
+                    path,
+                    Details::from_saved(None, None, Some("png".into()), Some(1), Some(1)),
+                )
+            })
+            .collect(),
+    );
+    assert!(
+        stat_only.prefetch(&photos, true).1.is_empty(),
+        "no background read for a saved row"
+    );
+
+    // The play refreshes a saved row with the decode's live truth.
+    let path = photos.path_at(0).unwrap().clone();
+    stat_only.played(
+        &path,
+        Details::played(&path, 4, 3, (7, std::time::SystemTime::UNIX_EPOCH)),
+    );
+    let played = stat_only.entries.get(path.as_path()).unwrap();
+    assert_eq!((played.width, played.height), (Some(4), Some(3)));
+    assert_eq!(played.facts().map(|facts| facts.size), Some(7));
+    assert!(
+        !played.is_saved(),
+        "a played row is no longer saved metadata"
+    );
+}
+
+#[test]
+fn a_seed_with_new_facts_replaces_what_was_held_whatever_it_read() {
+    let photos = list_of(1);
+    let path = photos.path_at(0).unwrap().clone();
+    let mut cache = Cache::default();
+    let header_read = |size: u64| {
+        Details::from_saved(Some(4), Some(3), Some("png".into()), Some(size), Some(size))
+    };
+
+    // The open's stat found the file changed: the stale header fields are gone.
+    cache.seed(&photos, vec![(path.clone(), header_read(1))]);
+    cache.seed(
+        &photos,
+        vec![(
+            path.clone(),
+            Details::from_facts(FileFacts {
+                size: 2,
+                modified: 2,
+            }),
+        )],
+    );
+    let held = cache.entries.get(path.as_path()).unwrap();
+    assert_eq!(
+        held.width, None,
+        "a stale header read does not survive a new stat"
+    );
+    assert_eq!(
+        held.facts(),
+        Some(FileFacts {
+            size: 2,
+            modified: 2
+        })
+    );
+
+    // Equal facts keep whichever entry read more; a live entry never yields to a
+    // playlist's saved line — the background pass fills its header instead.
+    cache.seed(
+        &photos,
+        vec![(
+            path.clone(),
+            Details::from_facts(FileFacts {
+                size: 2,
+                modified: 2,
+            }),
+        )],
+    );
+    cache.seed(&photos, vec![(path.clone(), header_read(2))]);
+    let held = cache.entries.get(path.as_path()).unwrap();
+    assert_eq!(held.width, None, "a live stat never takes saved dimensions");
+    assert_eq!(
+        held.facts(),
+        Some(FileFacts {
+            size: 2,
+            modified: 2
+        })
+    );
+
+    // A header read of a changed file replaces an older header read.
+    let mut replaced = Cache::default();
+    replaced.insert(path.clone(), header_read(1));
+    replaced.insert(path, header_read(2));
+    let held = replaced.entries.values().next().unwrap();
+    assert_eq!(held.width, Some(4));
+    assert_eq!(
+        held.facts(),
+        Some(FileFacts {
+            size: 2,
+            modified: 2
+        })
+    );
+}
+
+#[test]
 fn removing_rows_releases_details_only_for_paths_that_left_the_playlist() {
     let mut photos = list_of(2);
     let kept = photos.path_at(0).unwrap().clone();
@@ -367,7 +498,10 @@ fn removing_rows_releases_details_only_for_paths_that_left_the_playlist() {
     let mut cache = Cache::default();
     cache.seed(
         &photos,
-        vec![(kept.clone(), facts()), (removed.clone(), facts())],
+        vec![
+            (kept.clone(), Details::from_facts(facts())),
+            (removed.clone(), Details::from_facts(facts())),
+        ],
     );
 
     photos.remove_rows(&[0, 1]);

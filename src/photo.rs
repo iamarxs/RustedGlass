@@ -376,4 +376,6 @@ pub(crate) use order::duplicate_rows;
 mod path_identity;
 pub(crate) use path_identity::path_identity;
 mod random;
+#[cfg(test)]
+pub(crate) use columns::facts_of;
 pub(crate) use columns::{Column, Details, FileFacts};

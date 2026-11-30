@@ -58,7 +58,6 @@ impl State {
                     self.replace_tag = tag;
                     self.import_preview = None;
                     self.import_rows = Vec::new();
-                    self.remote_import = None;
                     self.inspection = None;
                     self.open_playlist_path = None;
                     self.startup_select = None;
@@ -174,12 +173,6 @@ impl State {
             Event::ImportRows { tag, files } => {
                 if tag >= self.replace_tag {
                     self.import_rows.extend(files);
-                }
-                false
-            }
-            Event::RemoteImport { tag, respond } => {
-                if tag >= self.replace_tag {
-                    self.remote_import = Some(respond);
                 }
                 false
             }

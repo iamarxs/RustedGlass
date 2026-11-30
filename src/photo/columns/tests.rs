@@ -2,6 +2,8 @@ use super::*;
 use crate::photo::PhotoList;
 use crate::w32::file_name;
 use std::collections::HashMap;
+use std::fs;
+use std::time::{Duration, SystemTime};
 
 fn details(width: Option<u32>, modified: Option<u64>) -> Details {
     Details {
@@ -137,7 +139,7 @@ fn read_with_facts_reuses_the_stat_and_honours_the_header_request() {
         .unwrap();
     fs::write(&path, bytes.into_inner()).unwrap();
 
-    let stats = file_facts(fs::metadata(&path).unwrap()).unwrap();
+    let stats = facts_of(fs::metadata(&path).unwrap()).unwrap();
     // Facts that cannot have come from this file prove they are taken as given.
     let given = FileFacts {
         size: 1,
@@ -172,6 +174,37 @@ fn read_with_facts_reuses_the_stat_and_honours_the_header_request() {
     assert!(reused.header_read());
 
     fs::remove_file(&path).ok();
+}
+
+#[test]
+fn the_played_details_convert_times_before_1970_without_underflow() {
+    let path = Path::new("played.png");
+    let after = Details::played(
+        path,
+        4,
+        3,
+        (7, SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000)),
+    );
+    let before = Details::played(
+        path,
+        4,
+        3,
+        (7, SystemTime::UNIX_EPOCH - Duration::from_secs(1_000_000)),
+    );
+    let after_ticks = after.facts().map(|facts| facts.modified);
+    let before_ticks = before.facts().map(|facts| facts.modified);
+    assert!(after_ticks.is_some(), "a normal time yields facts");
+    assert!(before_ticks.is_some(), "a pre-1970 time still yields facts");
+    let after_ticks = after_ticks.unwrap();
+    let before_ticks = before_ticks.unwrap();
+    assert!(
+        after_ticks > 11_644_473_600 * 10_000_000,
+        "a time after 1970 sits past the epoch in ticks"
+    );
+    assert!(
+        before_ticks < after_ticks && before_ticks > 0,
+        "a pre-1970 time counts back from the epoch without wrapping to zero"
+    );
 }
 
 #[test]

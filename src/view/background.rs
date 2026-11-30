@@ -47,24 +47,6 @@ pub(super) fn drain(hwnd: HWND) -> LRESULT {
         // The fallback timer can also finish a sort whose last rows were cached.
         refresh_with_scroll(hwnd, anchor.as_ref());
     }
-    if unsafe { IsWindowEnabled(hwnd).as_bool() } {
-        if let Some(respond) = state::with_state(|state| state.take_remote_import()).flatten() {
-            use windows::core::w;
-            use windows::Win32::UI::WindowsAndMessaging::{
-                MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_YESNO,
-            };
-
-            let action = unsafe {
-                MessageBoxW(
-                Some(hwnd),
-                w!("This playlist contains paths on network shares. Opening them can connect to those servers with your Windows account. Allow network paths for this import?"),
-                w!("RustedGlass playlist"),
-                MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
-            )
-            };
-            let _ = respond.try_send(action == IDYES);
-        }
-    }
     LRESULT(1)
 }
 

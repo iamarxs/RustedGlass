@@ -7,6 +7,7 @@
 //! folder's rows are taken as they are, without a second stat or extension pass; every
 //! other candidate costs one stat.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::{Event, Lane, Wake};
@@ -15,6 +16,7 @@ use crate::{photo, rgpl};
 mod progressive;
 mod remote;
 mod runner;
+mod verify;
 use remote::{is_remote, safe_playlist_path};
 pub(super) use runner::lane;
 
@@ -24,14 +26,13 @@ pub use spec::{PreparedImport, Source};
 
 struct Scan<'a> {
     active: &'a dyn Fn() -> bool,
-    remote: &'a mut dyn FnMut() -> bool,
     emit: Option<&'a mut dyn FnMut(Vec<PathBuf>)>,
     found: &'a mut dyn FnMut(&Path),
 }
 
 impl Scan<'_> {
     fn flush(&mut self, rows: &mut PreparedImport) {
-        if rows.files.len() == IMPORT_BATCH {
+        if rows.files.len() >= IMPORT_BATCH {
             if let Some(emit) = &mut self.emit {
                 emit(std::mem::take(&mut rows.files));
             }
@@ -99,20 +100,43 @@ impl Scan<'_> {
         gone: Gone,
     ) -> Result<(), String> {
         let active = self.active;
-        let result = rgpl::visit_file(path, active, &mut |file| {
+        // Rows verify in batches, one directory enumeration per parent, so a playlist
+        // costs the same I/O as opening its folders.
+        let mut listings = HashMap::new();
+        let mut pending: Vec<(PathBuf, Option<photo::Details>)> = Vec::new();
+        let result = rgpl::visit_file(path, active, &mut |file, saved| {
             if !active() {
                 return;
             }
-            // Do not look up a path until the input type and remote policy allow it.
+            // Do not look up a path until the input type allows it.
             if !safe_playlist_path(&file) || !photo::is_image_file(&file, formats) {
                 rows.skipped += 1;
-            } else if is_remote(&file) && !(self.remote)() {
-                rows.remote_skipped += 1;
-            } else if active() {
-                push(rows, file, formats, gone);
+            } else {
+                rows.remote += usize::from(is_remote(&file));
+                pending.push((file, saved));
+                if pending.len() == IMPORT_BATCH {
+                    verify::verify(
+                        rows,
+                        &mut pending,
+                        &mut listings,
+                        gone,
+                        Some(&mut *self.found),
+                    );
+                    self.flush(rows);
+                }
             }
-            self.flush(rows);
         });
+        // A superseded read's rows are dropped with its batch, so only a live read
+        // spends the last enumeration.
+        if active() {
+            verify::verify(
+                rows,
+                &mut pending,
+                &mut listings,
+                gone,
+                Some(&mut *self.found),
+            );
+        }
         if let Err(error) = result {
             if rows.read_error.is_none() {
                 rows.read_error = Some(error);
@@ -163,10 +187,6 @@ impl Scan<'_> {
     }
 }
 
-fn deny_remote() -> bool {
-    false
-}
-
 /// A folder's images; the enumeration already checked every entry.
 pub fn folder(
     dir: &Path,
@@ -176,7 +196,6 @@ pub fn folder(
 ) -> PreparedImport {
     Scan {
         active: &|| true,
-        remote: &mut deny_remote,
         emit: None,
         found: &mut |_| {},
     }
@@ -187,7 +206,6 @@ pub fn folder(
 pub fn playlist(path: &Path, formats: &[String]) -> Result<PreparedImport, String> {
     Scan {
         active: &|| true,
-        remote: &mut deny_remote,
         emit: None,
         found: &mut |_| {},
     }
@@ -214,7 +232,6 @@ pub fn batch(
 ) -> PreparedImport {
     Scan {
         active: &|| true,
-        remote: &mut deny_remote,
         emit: None,
         found: &mut |_| {},
     }

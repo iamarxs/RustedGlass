@@ -74,10 +74,6 @@ pub enum Event {
         revision: u64,
         rows: Vec<(usize, usize)>,
     },
-    RemoteImport {
-        tag: u64,
-        respond: std::sync::mpsc::SyncSender<bool>,
-    },
     Appended {
         tag: u64,
         rows: PreparedImport,

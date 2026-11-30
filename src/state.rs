@@ -124,7 +124,6 @@ pub struct State {
     /// Import tag and the first provisional row.
     import_preview: Option<(u64, usize)>,
     import_rows: Vec<PathBuf>,
-    remote_import: Option<std::sync::mpsc::SyncSender<bool>>,
     /// The next import preparation's caller tag.
     prep_tag: u64,
     /// The command-line image to select once its folder's rows are prepared.
@@ -214,7 +213,6 @@ impl State {
             import_notice_until: None,
             import_preview: None,
             import_rows: Vec::new(),
-            remote_import: None,
             prep_tag: 0,
             startup_select: None,
             direct_seed: None,

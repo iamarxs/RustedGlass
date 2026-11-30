@@ -28,8 +28,8 @@ pub use crate::listdraw::{begin_drag, custom_draw};
 mod columns;
 pub(crate) use columns::toggle_column;
 pub(crate) use columns::{
-    column_visible, header_notify, metadata_ready, request_metadata, reset_metadata, seed_metadata,
-    sort_column,
+    column_visible, details_of, header_notify, metadata_ready, played, request_metadata,
+    reset_metadata, seed_metadata, seed_saved, sort_column,
 };
 
 /// The list view of a hidden playlist keeps this size; a shown one is as wide as the window.
@@ -171,11 +171,16 @@ pub fn resize(width: i32, height: i32) {
             x,
             top,
             list_width,
-            (height - top).max(0),
+            (height - top - STATUS_STRIP).max(0),
             SWP_NOZORDER,
         );
     }
 }
+
+/// The list stops short of the window's bottom: the viewer paints the status line into
+/// that strip, where the list's scrolling cannot drag it along — the native control
+/// blits its pixels when it scrolls, which used to stack copies of the notice.
+pub(crate) const STATUS_STRIP: i32 = 52;
 
 /// The band of the tool bar is the only thing above the list, and it is only there when the tool
 /// bar is on.

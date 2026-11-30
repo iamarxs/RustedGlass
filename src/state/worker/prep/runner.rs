@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use super::{remote::ask_remote, *};
+use super::*;
 
 /// The preparation lane: one source at a time, in the order requested.
 pub(in crate::state::worker) fn lane(
@@ -87,8 +87,6 @@ pub(in crate::state::worker) fn lane(
             progressive::scan(folder, formats, &active, replacing, tag, events, wake);
             continue;
         }
-        let mut decision = None;
-        let mut remote = || *decision.get_or_insert_with(|| ask_remote(tag, events, wake, &active));
         let mut emit = |files| wake.deliver(events, Event::ImportRows { tag, files });
         let mut preview = Vec::new();
         let mut seen = 0;
@@ -111,7 +109,6 @@ pub(in crate::state::worker) fn lane(
         let ordered = !replacing || matches!(source, Source::PlaylistFile { .. });
         let result = Scan {
             active: &active,
-            remote: &mut remote,
             emit: if ordered { Some(&mut emit) } else { None },
             found: &mut found,
         }

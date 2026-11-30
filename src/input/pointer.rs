@@ -1,6 +1,9 @@
 use std::cell::{Cell, RefCell};
 
 use super::*;
+use windows::Win32::Foundation::POINT;
+use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::UI::Shell::DragQueryPoint;
 
 thread_local! {
     /// The plain wheel's leftover units, so a high-resolution wheel still advances per 120.
@@ -241,6 +244,13 @@ mod tests {
     }
 }
 
+/// Whether a drop point lies on the playlist pane: the right half below the tool bar band.
+fn on_pane(hwnd: HWND, point: POINT, state: &state::State) -> bool {
+    let (width, _) = unsafe { w32::client_size(hwnd) };
+    let band = tools::BAND_HEIGHT * i32::from(state.toolbar_visible);
+    state.playlist_visible && point.x >= width as i32 / 2 && point.y >= band
+}
+
 /// A drop on the playlist pane appends. A drop on the image opens its content.
 pub unsafe fn on_drop(hwnd: HWND, drop: HDROP, from_playlist: bool) {
     let count = unsafe { DragQueryFileW(drop, u32::MAX, None) } as usize;
@@ -253,7 +263,16 @@ pub unsafe fn on_drop(hwnd: HWND, drop: HDROP, from_playlist: bool) {
         paths.push(PathBuf::from(OsString::from_wide(&buffer)));
     }
 
-    if from_playlist {
+    // The strip the list leaves free at its bottom reaches this window without the list's
+    // forwarding flag, so the drop point decides which pane the drop landed on.
+    let mut point = POINT::default();
+    // DragQueryPoint reports screen coordinates; the pane test wants the window's own.
+    let located = unsafe { DragQueryPoint(drop, &mut point) }.as_bool()
+        && unsafe { ScreenToClient(hwnd, &mut point) }.as_bool();
+    let pane = from_playlist
+        || (located && state::with_state(|state| on_pane(hwnd, point, state)) == Some(true));
+
+    if pane {
         state::with_state(|state| state.append_drop(paths));
     } else if paths.len() == 1 && crate::rgpl::is_playlist_file(&paths[0]) {
         // A single playlist opens like the playlist command: its rows keep file order.

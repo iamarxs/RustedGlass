@@ -52,7 +52,7 @@ Settings lets you enable drag-to-pan and set a fixed or random slideshow interva
 - Press **L** to show the playlist beside the image. Click a row to view it or drag rows to rearrange them. Click a header to sort by name, full path, width, height, type, size or modification date. Use the **Columns** menu to choose which details to show.
 - Press **A** to add images or **Shift + A** to add a folder. Drops onto the playlist pane append rows. Dropping a single playlist onto the image opens it.
 - Right-click the playlist to **Remove duplicates** or **Shuffle rows**. **Delete** removes selected rows from the playlist and leaves the image files on disk. **Ctrl + Z** undoes the last removal, duplicate removal, or row shuffle.
-- Use **Ctrl + O** to open a playlist and **Ctrl + S** to save it. Save defaults to compressed `.rgplz`. Plain-text `.rgpl` is also available. Both store lists as one absolute path per row. When a playlist references a network share, RustedGlass asks before accessing those entries.
+- Use **Ctrl + O** to open a playlist and **Ctrl + S** to save it. Save defaults to compressed `.rgplz`. Plain-text `.rgpl` is also available. Both store lists as one absolute path per row; a row whose size and date were already collected carries its collected width, height, type, size and date after a tab, empty when unknown. When a playlist references a network share, RustedGlass shows a short warning while those rows open, without asking. Saved details are taken as written and refreshed when the image is played.
 
 For file actions, use **F2** to rename, **C** to save a copy, **Ctrl + Shift + C** to copy the full file path, or **Ctrl + Delete** to send the selected files to the Windows Recycle Bin.
 

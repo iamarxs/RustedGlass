@@ -102,10 +102,6 @@ impl State {
         }
     }
 
-    pub fn take_remote_import(&mut self) -> Option<std::sync::mpsc::SyncSender<bool>> {
-        self.remote_import.take()
-    }
-
     pub(super) fn finish_import_files(&mut self, rows: &mut PreparedImport) {
         if !self.import_rows.is_empty() {
             self.import_rows.append(&mut rows.files);
@@ -144,11 +140,11 @@ impl State {
             files,
             skipped,
             missing,
-            remote_skipped,
+            remote,
             read_error,
+            saved,
         } = rows;
-        let empty_playlist =
-            playlist.is_some() && skipped == 0 && missing == 0 && remote_skipped == 0;
+        let empty_playlist = playlist.is_some() && skipped == 0 && missing == 0;
         self.report_skipped(skipped);
         let preview = self.import_preview.take().is_some();
         let select = self.startup_select.take().or_else(|| {
@@ -167,14 +163,24 @@ impl State {
             }
             self.photos = photos;
             crate::playlist::reset_metadata();
+            // The saved metadata is taken as the playlist wrote it; the row's own
+            // play is where it is checked against the live file.
+            crate::playlist::seed_saved(&self.photos, saved);
             self.load_current();
             if let Some(path) = &playlist {
                 if self.message.is_none() {
-                    self.message = Some(format!(
+                    // A notice: it expires on its own timer instead of waiting for
+                    // the next image switch to clear it, and merges with whatever
+                    // the open already reported.
+                    let opened = format!(
                         "Opened {} images from {}",
                         self.photos.len(),
                         path.display()
-                    ));
+                    );
+                    self.notice = Some(match self.notice.take() {
+                        Some(other) => format!("{other} {opened}"),
+                        None => opened,
+                    });
                 }
             }
             if start_slideshow {
@@ -188,7 +194,7 @@ impl State {
                 None => warning,
             });
         }
-        self.report_remote_skipped(remote_skipped);
+        self.report_remote_rows(remote);
         self.report_import_error(read_error);
     }
 

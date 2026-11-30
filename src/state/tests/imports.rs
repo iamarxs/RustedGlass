@@ -91,13 +91,91 @@ fn opening_a_playlist_reports_missing_files_without_decoding_unseen_rows() {
     );
     assert_eq!(
         state.notice.as_deref(),
-        Some("Playlist skipped 2 missing image(s).")
+        Some(
+            format!(
+                "Playlist skipped 2 missing image(s). Opened 3 images from {}",
+                playlist.display()
+            )
+            .as_str(),
+        )
     );
 
     for file in [bad, good, playlist] {
         std::fs::remove_file(file).unwrap();
     }
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn an_opened_playlist_serves_its_metadata_and_a_save_writes_it_back() {
+    let dir = import_test_dir("saved-metadata");
+    let image = dir.join("a.ppm");
+    std::fs::write(&image, b"P6\n1 1\n255\n\xFF\x00\x00").unwrap();
+    let facts = crate::photo::facts_of(std::fs::metadata(&image).unwrap()).unwrap();
+    let saved = crate::photo::Details::from_saved(
+        Some(800),
+        Some(600),
+        Some("png".into()),
+        Some(facts.size),
+        Some(facts.modified),
+    );
+    let playlist = dir.join("list.rgpl");
+    let rows = [(&image, Some(&saved))];
+    crate::rgpl::write_file_with_details(&playlist, rows).unwrap();
+
+    let mut state = State::new(dir.join("rgconfig.json"), &[]);
+    assert_eq!(state.open_playlist(&playlist), Ok(1));
+    // The saved line is taken as written; the image's own play is the check.
+    let details = crate::playlist::details_of(&image);
+    assert_eq!(
+        details.as_ref().map(|read| (read.width, read.facts())),
+        Some((Some(800), Some(facts))),
+        "the checked metadata is seeded"
+    );
+
+    let again = dir.join("again.rgpl");
+    assert_eq!(state.save_playlist(&again).unwrap(), 1);
+    let text = std::fs::read_to_string(&again).unwrap();
+    let line = format!(
+        "{}\t800\t600\tpng\t{}\t{}\n",
+        image.display(),
+        facts.size,
+        facts.modified
+    );
+    assert_eq!(text, line, "the verified metadata is written back");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_lane_seeds_saved_metadata_and_the_play_refreshes_it() {
+    let dir = import_test_dir("lane-saved-metadata");
+    let image = test_image(&dir, "a.ppm");
+    let facts = crate::photo::facts_of(std::fs::metadata(&image).unwrap()).unwrap();
+    let saved = crate::photo::Details::from_saved(
+        Some(80),
+        Some(60),
+        Some("png".into()),
+        Some(facts.size),
+        Some(facts.modified),
+    );
+    let list = dir.join("list.rgpl");
+    let rows = [(&image, Some(&saved))];
+    crate::rgpl::write_file_with_details(&list, rows).unwrap();
+
+    let mut interactive = State::interactive(dir.join("rgconfig.json"), &[]);
+    assert_eq!(interactive.open_playlist(&list), Ok(0), "queued");
+    settle(&mut interactive);
+    assert_eq!(interactive.photos.files, [image.clone()]);
+    // settle plays the image: the saved line is seeded as written, and the play
+    // refreshes it with the decode's live truth (the fixture is 1 pixel tall).
+    assert_eq!(
+        crate::playlist::details_of(&image)
+            .as_ref()
+            .map(|read| (read.width, read.facts())),
+        Some((Some(1), Some(facts))),
+        "the played image's details are the live ones"
+    );
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -311,10 +389,11 @@ fn directory_entries_are_refused_by_direct_adds_drops_and_playlists() {
     state.notice = None;
     assert_eq!(state.open_playlist(&playlist), Ok(1));
     assert_eq!(state.photos.files, [good.clone()]);
-    assert_eq!(
-        state.notice.as_deref(),
-        Some("Skipped 1 unsupported image(s).")
+    let expected = format!(
+        "Skipped 1 unsupported image(s). Opened 1 images from {}",
+        playlist.display()
     );
+    assert_eq!(state.notice.as_deref(), Some(expected.as_str()));
 
     // a dropped playlist refuses its directory row the same way
     state.notice = None;
@@ -441,10 +520,11 @@ fn the_import_lane_and_the_direct_methods_prepare_the_same_rows_and_notices() {
         "playlist order"
     );
     assert_eq!(interactive.notice, direct.notice);
-    assert_eq!(
-        interactive.notice.as_deref(),
-        Some("Playlist skipped 1 missing image(s).")
+    let expected = format!(
+        "Playlist skipped 1 missing image(s). Opened 2 images from {}",
+        list.display()
     );
+    assert_eq!(interactive.notice.as_deref(), Some(expected.as_str()));
     assert_eq!(interactive.message, direct.message);
 
     for file in [a, b, unsupported, list] {

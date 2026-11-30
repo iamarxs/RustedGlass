@@ -1,4 +1,5 @@
 use super::*;
+use crate::photo::Details;
 
 #[test]
 fn comments_and_blank_lines_are_not_entries() {
@@ -230,7 +231,7 @@ fn streamed_rows_keep_order_comments_and_duplicates_in_both_formats() {
         (&packed, absolute),
     ] {
         let mut rows = Vec::new();
-        visit_file(path, &|| true, &mut |row| rows.push(row)).unwrap();
+        visit_file(path, &|| true, &mut |row, _| rows.push(row)).unwrap();
         assert_eq!(rows, expected);
     }
     fs::remove_dir_all(&dir).unwrap();
@@ -250,7 +251,7 @@ fn cancelling_inside_a_long_row_stops_without_rows_and_reports_success() {
     let calls = AtomicUsize::new(0);
     let active = || calls.fetch_add(1, Ordering::Relaxed) < 3;
     let mut rows = Vec::new();
-    visit_file(&path, &active, &mut |row| rows.push(row)).unwrap();
+    visit_file(&path, &active, &mut |row, _| rows.push(row)).unwrap();
     assert!(rows.is_empty(), "the long row never completed");
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -276,7 +277,7 @@ fn cancelling_while_decompressing_stops_without_the_remaining_rows() {
     let rows_seen = AtomicUsize::new(0);
     let active = || rows_seen.load(Ordering::Relaxed) == 0;
     let mut rows = Vec::new();
-    visit_file(&path, &active, &mut |row| {
+    visit_file(&path, &active, &mut |row, _| {
         rows_seen.fetch_add(1, Ordering::Relaxed);
         rows.push(row);
     })
@@ -287,6 +288,121 @@ fn cancelling_while_decompressing_stops_without_the_remaining_rows() {
         "the first decompressed row arrived, then stopped"
     );
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn saved_metadata_round_trips_in_both_formats() {
+    let dir = crate::test_path("rgpl_saved_metadata");
+    fs::create_dir_all(&dir).unwrap();
+    let saved_file = dir.join("a.png");
+    let plain_file = dir.join("b.png");
+    fs::write(&saved_file, b"x").unwrap();
+    let saved = Details::from_saved(Some(800), Some(600), Some("png".into()), Some(3), Some(4));
+    let rows = [(&saved_file, Some(&saved)), (&plain_file, None)];
+
+    for name in ["saved.rgpl", "saved.rgplz"] {
+        let list_file = dir.join(name);
+        assert_eq!(write_file_with_details(&list_file, rows).unwrap(), 2);
+        assert_eq!(
+            read_file_with_details(&list_file).unwrap(),
+            vec![
+                (saved_file.clone(), Some(saved.clone())),
+                (plain_file.clone(), None)
+            ],
+            "{name} keeps each row's metadata and order"
+        );
+    }
+
+    let text = fs::read_to_string(dir.join("saved.rgpl")).unwrap();
+    assert!(text.contains("\t800\t600\tpng\t3\t4"), "{text}");
+    let plain_line = text.lines().find(|line| line.ends_with("b.png")).unwrap();
+    assert!(
+        !plain_line.contains('\t'),
+        "a row without a stat stays a plain path: {plain_line}"
+    );
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_partial_block_keeps_what_parses() {
+    let dir = crate::test_path("rgpl_partial_block");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.png"), b"x").unwrap();
+    let list_file = dir.join("partial.rgpl");
+    fs::write(
+        &list_file,
+        "a.png\t\t\tpng\t12\t34\na.png\t\t\tz\t56\t78\na.png\tx\ty\tz\t56\t78\n",
+    )
+    .unwrap();
+
+    assert_eq!(
+        read_file_with_details(&list_file).unwrap(),
+        vec![
+            (
+                dir.join("a.png"),
+                Some(Details::from_saved(
+                    None,
+                    None,
+                    Some("png".into()),
+                    Some(12),
+                    Some(34)
+                ))
+            ),
+            (
+                dir.join("a.png"),
+                Some(Details::from_saved(
+                    None,
+                    None,
+                    Some("z".into()),
+                    Some(56),
+                    Some(78)
+                ))
+            ),
+            (dir.join("a.png\tx\ty\tz\t56\t78"), None,),
+        ],
+        "a block with garbage dimensions is not a block; the line is a path"
+    );
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_type_field_with_a_tab_saves_a_plain_path() {
+    let dir = crate::test_path("rgpl_tab_type");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.png");
+    fs::write(&file, b"x").unwrap();
+    let saved = Details::from_saved(Some(800), Some(600), Some("pn\tg".into()), Some(3), Some(4));
+
+    let list_file = dir.join("tabbed.rgpl");
+    let rows = [(&file, Some(&saved))];
+    assert_eq!(write_file_with_details(&list_file, rows).unwrap(), 1);
+    // The block's fields are tab-separated: a type holding one would corrupt the row.
+    assert_eq!(
+        fs::read_to_string(&list_file).unwrap(),
+        format!("{}\n", file.display())
+    );
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_path_with_a_tab_saves_without_metadata() {
+    let dir = crate::test_path("rgpl_tab_path");
+    fs::create_dir_all(&dir).unwrap();
+    let list_file = dir.join("tabbed.rgpl");
+    let tabbed = dir.join("ta\tb.png");
+    let details = Details::from_saved(None, None, None, Some(3), Some(4));
+
+    let rows = [(&tabbed, Some(&details))];
+    assert_eq!(write_file_with_details(&list_file, rows).unwrap(), 1);
+    let text = fs::read_to_string(&list_file).unwrap();
+    assert_eq!(text.matches('\t').count(), 1, "{text}");
+    assert_eq!(
+        read_file_with_details(&list_file).unwrap(),
+        vec![(tabbed.clone(), None)]
+    );
+
+    fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

@@ -43,8 +43,8 @@ pub fn panel_open() -> bool {
     state::with_state(|state| state.dialog != Dialog::None).unwrap_or(false)
 }
 
-/// A failed file command becomes the timed notice (`State.notice`): the viewer and the playlist
-/// view both paint it, and the standard notice timer clears it.
+/// A failed file command becomes the timed notice (`State.notice`): the viewer paints it, in the
+/// picture pane and in the strip under the playlist list, and the standard notice timer clears it.
 fn fail_to_notice(hwnd: HWND, failure: Option<String>) {
     if let Some(message) = failure {
         state::with_state(|state| state.notice = Some(message));

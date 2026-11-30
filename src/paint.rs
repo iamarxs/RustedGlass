@@ -6,8 +6,8 @@ use std::cell::{Cell, RefCell};
 use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
-    EndPaint, IntersectClipRect, RestoreDC, SaveDC, SelectObject, COLORONCOLOR, HALFTONE, HBITMAP,
-    HDC, HGDIOBJ, PAINTSTRUCT, RGN_ERROR, SRCCOPY,
+    EndPaint, IntersectClipRect, RestoreDC, SaveDC, SelectObject, SetViewportOrgEx, COLORONCOLOR,
+    HALFTONE, HBITMAP, HDC, HGDIOBJ, PAINTSTRUCT, RGN_ERROR, SRCCOPY,
 };
 
 use crate::dialog::{self, Dialog};
@@ -93,6 +93,20 @@ pub unsafe fn paint(hwnd: HWND) {
                     .or(state.message.as_deref())
                 {
                     status(hdc, area, message);
+                }
+                if state.playlist_visible {
+                    // The strip under the list carries only the timed notice, the way
+                    // the list used to paint it: the lasting `message` line stays with
+                    // the photo pane, so the strip goes blank when the notice expires.
+                    if let Some(notice) = state.notice.as_deref() {
+                        let saved = SaveDC(hdc);
+                        if saved != 0 {
+                            if SetViewportOrgEx(hdc, width / 2, 0, None).as_bool() {
+                                status(hdc, ((width - width / 2).max(0) as u32, area.1), notice);
+                            }
+                            let _ = RestoreDC(hdc, saved);
+                        }
+                    }
                 }
                 crate::view::zoom_overlay::draw(hdc, area, state);
             }

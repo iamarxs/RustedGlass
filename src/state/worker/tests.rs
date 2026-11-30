@@ -53,8 +53,12 @@ fn large_playlist_yields_bounded_batches_in_file_order() {
         .unwrap();
     let mut received = Vec::new();
     let mut batches = 0;
+    let mut previews = 0;
     loop {
         match next_event(&worker) {
+            Event::ImportPreview { tag: 1, .. } => {
+                previews += 1;
+            }
             Event::ImportRows { tag: 1, files } => {
                 assert!(files.len() <= 256);
                 received.extend(files);
@@ -69,6 +73,7 @@ fn large_playlist_yields_bounded_batches_in_file_order() {
         }
     }
     assert_eq!(batches, 2);
+    assert!(previews > 0, "the playlist previews its first rows");
     let expected: Vec<_> = [z.clone(), a.clone()]
         .into_iter()
         .cycle()
@@ -133,53 +138,35 @@ fn a_folder_streams_every_row_then_its_natural_order() {
 }
 
 #[test]
-fn declining_network_rows_keeps_local_rows_and_a_new_open_cancels_the_prompt() {
-    let directory = crate::test_path("worker-remote-consent");
+fn network_rows_open_without_waiting_for_consent() {
+    let directory = crate::test_path("worker-remote-rows");
     fs::create_dir_all(&directory).unwrap();
     let local = directory.join("local.png");
     let list = directory.join("remote.rgpl");
     still_png(&local);
-    fs::write(&list, "local.png\n\\\\network.invalid\\photos\\one.png\n").unwrap();
+    let remote = PathBuf::from(r"\\network.invalid\photos\one.png");
+    fs::write(&list, format!("local.png\n{}\n", remote.display())).unwrap();
 
     let worker = Worker::new(&photo::image_formats());
-    let source = || Source::PlaylistFile { path: list.clone() };
-    worker.replace(1, source()).unwrap();
-    let Event::RemoteImport { tag: 1, respond } = next_event(&worker) else {
-        panic!("remote entry was not gated");
-    };
-    respond.send(false).unwrap();
+    worker
+        .replace(1, Source::PlaylistFile { path: list.clone() })
+        .unwrap();
+    // No consent event precedes the rows: the import proceeds on its own, and the
+    // network row is counted for the viewer's warning even though it is gone.
+    match next_event(&worker) {
+        Event::ImportPreview { tag: 1, .. } => {}
+        _ => panic!("the local row did not preview"),
+    }
     let Event::Replaced { tag: 1, rows } = next_event(&worker) else {
-        panic!("local rows did not finish");
+        panic!("the playlist rows did not finish without consent");
     };
     assert_eq!(rows.files, [local.clone()]);
-    assert_eq!(rows.remote_skipped, 1);
+    assert_eq!(rows.remote, 1, "the network row is counted for the warning");
+    assert_eq!(rows.missing, 1);
 
-    worker.replace(2, source()).unwrap();
-    let Event::RemoteImport { tag: 2, respond } = next_event(&worker) else {
-        panic!("second import did not request consent");
-    };
-    worker
-        .replace(
-            3,
-            Source::Folder {
-                path: directory.clone(),
-                include_hidden: false,
-                recurse: false,
-                seed: None,
-            },
-        )
-        .unwrap();
-    assert!(matches!(
-        next_event(&worker),
-        Event::FolderRows { tag: 3, replacing: true, rows } if rows.len() == 1 && rows[0].0 == local
-    ));
-    assert!(matches!(
-        next_event(&worker),
-        Event::FolderFinished { tag: 3, order, .. } if order == [0]
-    ));
-    drop(respond);
-    fs::remove_file(local).unwrap();
-    fs::remove_file(list).unwrap();
+    for file in [local, list] {
+        fs::remove_file(file).unwrap();
+    }
     fs::remove_dir(directory).unwrap();
 }
 
@@ -333,6 +320,10 @@ fn preparation_results_carry_their_tags() {
         .replace(8, Source::PlaylistFile { path: list.clone() })
         .unwrap();
     match next_event(&worker) {
+        Event::ImportPreview { tag: 8, .. } => {}
+        _ => panic!("a playlist did not preview its first row"),
+    }
+    match next_event(&worker) {
         Event::Replaced { tag, rows } => {
             assert_eq!(tag, 8);
             assert_eq!(rows.files, vec![dir.join("a.png")]);
@@ -412,6 +403,7 @@ fn a_superseded_large_playlist_stops_without_a_stale_replaced_event() {
     loop {
         match next_event(&worker) {
             Event::ImportRows { tag: 1, .. } => break,
+            Event::ImportPreview { tag: 1, .. } => {}
             _ => panic!("the large playlist did not stream a batch"),
         }
     }
@@ -458,4 +450,145 @@ fn a_dropped_worker_shuts_its_lanes_down() {
     // on the throw-away thread, not on this one.
     drop(worker);
     fs::remove_file(&png).ok();
+}
+
+#[test]
+fn a_playlist_open_previews_its_first_row_before_the_scan_finishes() {
+    let directory = crate::test_path("worker-playlist-preview");
+    fs::create_dir_all(&directory).unwrap();
+    let a = directory.join("a.png");
+    still_png(&a);
+    let list = directory.join("list.rgpl");
+    fs::write(&list, format!("{}\n", a.display())).unwrap();
+
+    let worker = Worker::new(&photo::image_formats());
+    worker
+        .replace(1, Source::PlaylistFile { path: list.clone() })
+        .unwrap();
+    match next_event(&worker) {
+        Event::ImportPreview { tag: 1, files, .. } => {
+            assert_eq!(files, [a.clone()], "the first row previews at once")
+        }
+        _ => panic!("a playlist open did not preview its first row"),
+    }
+    assert!(
+        matches!(next_event(&worker), Event::Replaced { tag: 1, .. }),
+        "the rest of the open follows"
+    );
+
+    fs::remove_file(&a).unwrap();
+    fs::remove_file(&list).unwrap();
+    fs::remove_dir(directory).unwrap();
+}
+
+#[test]
+fn playlist_rows_verify_through_their_directories_enumerations() {
+    let directory = crate::test_path("worker-playlist-dirs");
+    let one = directory.join("one");
+    let two = directory.join("two");
+    fs::create_dir_all(&one).unwrap();
+    fs::create_dir_all(&two).unwrap();
+    still_png(&one.join("a.png"));
+    still_png(&two.join("b.png"));
+    let list = directory.join("list.rgpl");
+    let mut text = format!("{}\n", one.join("A.PNG").display());
+    text.push_str(&format!("{}\n", two.join("b.png").display()));
+    text.push_str(&format!(
+        "{}\n",
+        directory.join("gone").join("c.png").display()
+    ));
+    text.push_str(&format!("{}", one.join("nope.png").display()));
+    fs::write(&list, &text).unwrap();
+
+    let rows = super::prep::playlist(&list, &photo::image_formats()).unwrap();
+    // The playlist's own rows open, matched case-insensitively against one
+    // enumeration per directory; a gone directory and an absent name are missing.
+    assert_eq!(rows.files, [one.join("A.PNG"), two.join("b.png")]);
+    assert_eq!(rows.missing, 2);
+    assert_eq!(rows.skipped, 0);
+
+    fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn saved_metadata_is_kept_as_written_until_the_image_is_played() {
+    let directory = crate::test_path("worker-saved-metadata");
+    fs::create_dir_all(&directory).unwrap();
+    let (a, b) = (directory.join("a.png"), directory.join("b.png"));
+    still_png(&a);
+    still_png(&b);
+    let a_facts = photo::facts_of(fs::metadata(&a).unwrap()).unwrap();
+    let b_facts = photo::facts_of(fs::metadata(&b).unwrap()).unwrap();
+    let fresh_a = photo::Details::from_saved(
+        Some(4),
+        Some(3),
+        Some("png".into()),
+        Some(a_facts.size),
+        Some(a_facts.modified),
+    );
+    let stale_b = photo::Details::from_saved(
+        Some(9),
+        Some(9),
+        Some("png".into()),
+        Some(b_facts.size + 1),
+        Some(b_facts.modified),
+    );
+    let list = directory.join("list.rgpl");
+    let rows = vec![(&a, Some(&fresh_a)), (&b, Some(&stale_b))];
+    crate::rgpl::write_file_with_details(&list, rows).unwrap();
+
+    let rows = super::prep::playlist(&list, &photo::image_formats()).unwrap();
+    assert_eq!(rows.files, vec![a.clone(), b.clone()]);
+    assert_eq!(rows.saved.len(), 2, "one saved row per playlist line");
+    for (path, details) in &rows.saved {
+        if path == &a {
+            assert_eq!(details.width, Some(4));
+            assert_eq!(details.facts(), Some(a_facts));
+        } else if path == &b {
+            // Saved metadata is kept as written, stale included; the image's own
+            // play is where it is checked against the live file.
+            assert_eq!(details.width, Some(9));
+            assert_eq!(
+                details.facts(),
+                Some(photo::FileFacts {
+                    size: b_facts.size + 1,
+                    modified: b_facts.modified,
+                })
+            );
+        } else {
+            panic!("an unexpected saved row: {path:?}");
+        }
+    }
+
+    fs::remove_dir_all(directory).ok();
+}
+
+/// A playlist row that links to an image lands like any other row: the enumeration
+/// describes the link, so verification stats the target before calling it no file.
+#[test]
+fn a_linked_playlist_row_opens_like_a_normal_row() {
+    let directory = crate::test_path("worker-playlist-link");
+    fs::create_dir_all(&directory).unwrap();
+    let real = directory.join("real.png");
+    still_png(&real);
+    let link = directory.join("link.png");
+    // A directory under an image name: listed, but never a row.
+    let folder = directory.join("folder.png");
+    fs::create_dir_all(&folder).unwrap();
+    let list = directory.join("list.rgpl");
+    fs::write(&list, format!("{}\n{}\n", link.display(), folder.display())).unwrap();
+
+    let rows = super::prep::playlist(&list, &photo::image_formats()).unwrap();
+    assert_eq!(rows.skipped, 1, "a directory is listed but is no row");
+    if std::os::windows::fs::symlink_file(&real, &link).is_ok() {
+        let rows = super::prep::playlist(&list, &photo::image_formats()).unwrap();
+        assert_eq!(rows.files, [link.clone()], "the link's row opens");
+        assert_eq!((rows.missing, rows.skipped), (0, 1));
+    } else {
+        // Windows denies file symlinks without Developer Mode or elevation, so the
+        // reparse fallback is only shown here as the absent row it then is.
+        assert_eq!(rows.missing, 1, "an absent link is missing, nothing more");
+    }
+
+    fs::remove_dir_all(directory).ok();
 }

@@ -39,7 +39,7 @@ impl Cache {
             }
             items.push((
                 path.clone(),
-                entries.get(path.as_path()).and_then(Details::facts),
+                entries.get(path.as_path()).and_then(Details::trusted_facts),
             ));
         }
         if !items.is_empty() {

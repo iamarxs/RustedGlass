@@ -35,7 +35,7 @@ pub(super) fn visit(
     file: fs::File,
     path: &Path,
     active: &dyn Fn() -> bool,
-    row: &mut dyn FnMut(PathBuf),
+    row: &mut dyn FnMut(PathBuf, Option<Details>),
 ) -> io::Result<()> {
     if !active() {
         return Ok(());
@@ -75,7 +75,7 @@ fn invalid_package() -> io::Error {
 
 pub(super) fn write<'a>(
     output: &mut fs::File,
-    files: impl IntoIterator<Item = &'a PathBuf>,
+    rows: impl IntoIterator<Item = (&'a PathBuf, Option<&'a Details>)>,
 ) -> io::Result<usize> {
     let mut archive = ZipWriter::new(output);
     let options = SimpleFileOptions::default()
@@ -84,7 +84,7 @@ pub(super) fn write<'a>(
     archive
         .start_file(MANIFEST, options)
         .map_err(io::Error::other)?;
-    let count = write_rows(&mut archive, files)?;
+    let count = write_rows(&mut archive, rows)?;
     archive.finish().map_err(io::Error::other)?;
     Ok(count)
 }

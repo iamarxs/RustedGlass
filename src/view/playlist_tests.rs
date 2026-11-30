@@ -101,6 +101,59 @@ fn click_header(owner: HWND, list: HWND, column: i32) {
 }
 
 #[test]
+fn the_list_leaves_its_bottom_strip_to_the_status_line() {
+    use windows::Win32::Foundation::{POINT, RECT};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+
+    let directory = crate::test_path("playlist-status-strip");
+    fs::create_dir_all(&directory).unwrap();
+    let mut viewer = state::State::new(directory.join("test.json"), &[]);
+    viewer.photos.files = vec![directory.join("a.ppm")];
+    viewer.playlist_visible = true;
+    state::install(viewer);
+    let owner = TestWindow(unsafe { create_window() }.unwrap());
+    playlist::show(owner.0);
+    playlist::resize(800, 600);
+    let list =
+        unsafe { FindWindowExW(Some(owner.0), None, w!("SysListView32"), PCWSTR::null()) }.unwrap();
+    let mut frame = RECT::default();
+    let mut client_origin = POINT::default();
+    let _ = unsafe {
+        GetWindowRect(list, &mut frame);
+        ClientToScreen(owner.0, &mut client_origin);
+    };
+    let client_height = 600;
+    let strip_top = client_origin.y + client_height - playlist::STATUS_STRIP;
+    assert!(
+        frame.bottom <= strip_top,
+        "the scrolling list never covers the strip the status line paints into:          list bottom {} vs strip top {}",
+        frame.bottom,
+        strip_top
+    );
+    drop(owner);
+    fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn the_notice_timer_clears_the_notice() {
+    let directory = crate::test_path("playlist-notice-timer");
+    fs::create_dir_all(&directory).unwrap();
+    let mut viewer = state::State::new(directory.join("test.json"), &[]);
+    viewer.notice = Some("test".into());
+    state::install(viewer);
+    let owner = TestWindow(unsafe { create_window() }.unwrap());
+    let _ = unsafe { ShowWindow(owner.0, SW_HIDE) };
+    let _ = unsafe { SendMessageW(owner.0, WM_TIMER, Some(WPARAM(NOTICE_TIMER)), None) };
+    assert_eq!(
+        state::with_state(|viewer| viewer.notice.is_none()),
+        Some(true)
+    );
+    drop(owner);
+    fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
 fn page_keys_move_the_preview_and_scroll_from_either_window() {
     let directory = crate::test_path("playlist-page-keys");
     fs::create_dir_all(&directory).unwrap();

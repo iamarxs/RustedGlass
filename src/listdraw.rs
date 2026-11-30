@@ -7,10 +7,9 @@ use std::cell::Cell;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect, HBRUSH};
 use windows::Win32::UI::Controls::{
-    CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NEWFONT,
-    CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, LIST_VIEW_ITEM_STATE_FLAGS, LVHITTESTINFO,
-    LVIS_FOCUSED, LVIS_SELECTED, LVITEMW, LVM_HITTEST, LVM_SETITEMSTATE,
-    NMCUSTOMDRAW_DRAW_STATE_FLAGS, NMLVCUSTOMDRAW, NM_CUSTOMDRAW,
+    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NEWFONT, CDRF_NOTIFYITEMDRAW,
+    LIST_VIEW_ITEM_STATE_FLAGS, LVHITTESTINFO, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW, LVM_HITTEST,
+    LVM_SETITEMSTATE, NMCUSTOMDRAW_DRAW_STATE_FLAGS, NMLVCUSTOMDRAW, NM_CUSTOMDRAW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VIRTUAL_KEY, VK_CONTROL,
@@ -77,19 +76,7 @@ pub fn custom_draw(lparam: LPARAM) -> LRESULT {
             return LRESULT(0);
         }
         match draw.nmcd.dwDrawStage {
-            CDDS_PREPAINT => LRESULT((CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize),
-            CDDS_POSTPAINT => {
-                state::with_state(|state| {
-                    if let Some(notice) = &state.notice {
-                        crate::paint::status(
-                            draw.nmcd.hdc,
-                            w32::client_size(draw.nmcd.hdr.hwndFrom),
-                            notice,
-                        );
-                    }
-                });
-                LRESULT(CDRF_DODEFAULT as isize)
-            }
+            CDDS_PREPAINT => LRESULT(CDRF_NOTIFYITEMDRAW as isize),
             CDDS_ITEMPREPAINT => {
                 let list = draw.nmcd.hdr.hwndFrom;
                 let selected = draw

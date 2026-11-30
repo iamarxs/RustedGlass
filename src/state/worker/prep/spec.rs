@@ -63,7 +63,12 @@ pub struct PreparedImport {
     pub files: Vec<PathBuf>,
     pub skipped: usize,
     pub missing: usize,
-    pub remote_skipped: usize,
+    /// Playlist rows on network shares: they open like any other, and the count
+    /// only feeds the few-second warning the viewer shows.
+    pub remote: usize,
     /// The first playlist read failure, kept when other rows of a mixed drop still loaded.
     pub read_error: Option<String>,
+    /// Playlist rows with the metadata a previous save left on their line, kept as
+    /// written: the image's own play is where they are checked against the live file.
+    pub saved: Vec<(PathBuf, photo::Details)>,
 }

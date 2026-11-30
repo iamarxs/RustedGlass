@@ -215,7 +215,6 @@ impl State {
         photos.files = paths;
         photos.formats = self.photos.formats.clone();
         self.photos = photos;
-        crate::playlist::reset_metadata();
         crate::playlist::seed_metadata(&self.photos, facts);
         if self.photos.current() != current.as_ref() {
             self.load_current();

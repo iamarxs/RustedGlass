@@ -23,7 +23,7 @@ mod header;
 pub(crate) fn reset_metadata() {
     details::reset();
 }
-pub(crate) use details::{metadata_ready, seed_metadata};
+pub(crate) use details::{details_of, metadata_ready, played, seed_metadata, seed_saved};
 pub(crate) use header::header_notify;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

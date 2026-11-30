@@ -6,7 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::Controls::{LVM_GETTOPINDEX, LVM_REDRAWITEMS};
@@ -38,7 +38,36 @@ pub(super) fn reset() {
 /// Seeds the stat fields of just-published rows: the lead's import calls this with the
 /// facts its enumeration already gathered, so Size and Date answer without reads.
 pub(crate) fn seed_metadata(photos: &PhotoList, entries: Vec<(PathBuf, FileFacts)>) {
+    seed_saved(
+        photos,
+        entries
+            .into_iter()
+            .map(|(path, facts)| (path, Details::from_facts(facts)))
+            .collect(),
+    );
+}
+
+/// Playlist rows that arrived with the metadata a previous save left on their line,
+/// taken as written: the background pass leaves them alone, and the row's own play
+/// refreshes them against the live file.
+pub(crate) fn seed_saved(photos: &PhotoList, entries: Vec<(PathBuf, Details)>) {
     CACHE.with(|cache| cache.borrow_mut().seed(photos, entries));
+}
+
+/// The one moment a playlist's saved metadata is checked: the image was just played,
+/// and the decode's file is the live truth for its row.
+pub(crate) fn played(path: &Path, width: u32, height: u32, stat: crate::cache::FileStat) {
+    CACHE.with(|cache| {
+        cache
+            .borrow_mut()
+            .played(path, Details::played(path, width, height, stat))
+    });
+}
+
+/// The details the background pass has collected for `path`, for a save to write out —
+/// `None` while the row was never read, which saves a plain path line.
+pub(crate) fn details_of(path: &Path) -> Option<Details> {
+    CACHE.with(|cache| cache.borrow().entries().get(path).cloned())
 }
 
 /// Starts or drops the all-rows fetch behind a pending metadata-column sort.
@@ -120,6 +149,7 @@ fn visible_range() -> (usize, usize) {
 }
 
 /// Up to `BATCH` on-screen rows needing a further read (+1 for the partially visible row).
+/// The open image leads the page, so a stale row's refresh reaches it first.
 fn on_screen_batch(
     entries: &Display,
     photos: &PhotoList,
@@ -130,21 +160,41 @@ fn on_screen_batch(
         return Vec::new();
     }
     let end = (top + per_page + 1).min(photos.len());
-    (top..end)
+    let mut items = Vec::new();
+    for path in leading_page(photos, top, end) {
+        if items.len() == BATCH {
+            break;
+        }
+        if !needs_read(entries, path, header_columns)
+            || items.iter().any(|(asked, _)| asked == path)
+        {
+            continue;
+        }
+        items.push((
+            path.clone(),
+            entries.get(path.as_path()).and_then(Details::facts),
+        ));
+    }
+    items
+}
+
+fn needs_read(entries: &Display, path: &Path, header_columns: bool) -> bool {
+    entries
+        .get(path)
+        .map_or(true, |read| !cache::display_complete(read, header_columns))
+}
+
+/// The open image first, then the visible page, duplicates gone.
+fn leading_page(photos: &PhotoList, top: usize, end: usize) -> Vec<&PathBuf> {
+    let mut rows: Vec<&PathBuf> = (top..end)
         .filter_map(|position| photos.path_at(position))
-        .filter(|path| {
-            entries
-                .get(path.as_path())
-                .map_or(true, |read| !cache::display_complete(read, header_columns))
-        })
-        .take(BATCH)
-        .map(|path| {
-            (
-                path.clone(),
-                entries.get(path.as_path()).and_then(Details::facts),
-            )
-        })
-        .collect()
+        .collect();
+    if let Some(current) = photos.current() {
+        if !rows.contains(&current) {
+            rows.insert(0, current);
+        }
+    }
+    rows
 }
 
 pub(super) fn queue(state: &mut crate::state::State) {
@@ -275,6 +325,31 @@ mod tests {
         let photos = list_of(8);
         assert!(on_screen_batch(&Display::new(), &photos, true).is_empty());
         assert!(on_screen_batch(&Display::new(), &photos, false).is_empty());
+    }
+
+    #[test]
+    fn the_open_image_leads_the_rechecked_page() {
+        let mut photos = list_of(8);
+        photos.index = 5;
+        assert_eq!(
+            leading_page(&photos, 2, 5),
+            vec![
+                photos.path_at(5).unwrap(),
+                photos.path_at(2).unwrap(),
+                photos.path_at(3).unwrap(),
+                photos.path_at(4).unwrap(),
+            ]
+        );
+        photos.index = 3;
+        assert_eq!(
+            leading_page(&photos, 2, 5),
+            vec![
+                photos.path_at(2).unwrap(),
+                photos.path_at(3).unwrap(),
+                photos.path_at(4).unwrap(),
+            ],
+            "the open image already on the page is not duplicated"
+        );
     }
 
     #[test]

@@ -20,13 +20,27 @@ impl State {
                     // The decode lane validated the file after the decode; storing takes
                     // its stat and no further stat of our own.
                     let validated = eligible.then_some(identity).flatten();
+                    let (width, height) = (image.width, image.height);
                     self.bitmap = Some(crate::cache::store_validated(&path, validated, image));
+                    if let Some(stat) = validated {
+                        // The play is the one moment a playlist's saved metadata is
+                        // checked: the decode just read the file.
+                        crate::playlist::played(&path, width, height, stat);
+                    }
                 }
             }
             OpenedOutcome::Cached => {
                 if let Some(path) = self.photos.current().cloned() {
                     match identity.and_then(|stat| crate::cache::hit(&path, stat)) {
-                        Some(bitmap) => self.bitmap = Some(bitmap),
+                        Some(bitmap) => {
+                            // The cached entry was validated against the same stat, so
+                            // the play refresh runs here too: a re-seeded saved line is
+                            // checked on view, not only on a fresh decode.
+                            if let Some(stat) = identity {
+                                crate::playlist::played(&path, bitmap.width, bitmap.height, stat);
+                            }
+                            self.bitmap = Some(bitmap)
+                        }
                         // The predicted hit was evicted meanwhile: reopen through the
                         // worker, which validates the file before decoding for real.
                         None => {
@@ -49,6 +63,10 @@ impl State {
             OpenedOutcome::AnimatedFirst { frame } => {
                 self.animated_selection = true;
                 self.frame_pending = false;
+                let (width, height) = (frame.image.width, frame.image.height);
+                if let (Some(path), Some(stat)) = (self.photos.current(), identity) {
+                    crate::playlist::played(path, width, height, stat);
+                }
                 self.show_frame(frame);
             }
             OpenedOutcome::Failed { error } => {

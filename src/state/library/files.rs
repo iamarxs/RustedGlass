@@ -73,7 +73,8 @@ impl State {
         self.photos.remove_rows(&rows);
         self.playlist_undo = None;
         self.load_current();
-        self.message = Some(format!("Moved to {}", target.display()));
+        // A notice, so it expires on its own timer.
+        self.notice = Some(format!("Moved to {}", target.display()));
         Ok(target)
     }
 

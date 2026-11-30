@@ -41,6 +41,8 @@ impl State {
         self.report_import_error(rows.read_error);
         if !photos.is_empty() {
             self.photos = photos;
+            // A playlist in the batch had its saved metadata checked like any open's.
+            crate::playlist::seed_saved(&self.photos, rows.saved);
             self.load_current();
         }
     }
@@ -96,9 +98,14 @@ impl State {
 
     pub(super) fn append_rows(&mut self, rows: PreparedImport) -> usize {
         let was_empty = self.photos.is_empty();
-        let added = self.photos.extend_files(rows.files);
+        let PreparedImport { files, saved, .. } = rows;
+        let added = self.photos.extend_files(files);
+        if !saved.is_empty() {
+            // A dropped playlist's saved metadata rides along as written, like an open's.
+            crate::playlist::seed_saved(&self.photos, saved);
+        }
         self.report_skipped(rows.skipped);
-        self.report_remote_skipped(rows.remote_skipped);
+        self.report_remote_rows(rows.remote);
         self.report_import_error(rows.read_error);
         if added > 0 && was_empty {
             self.load_current();
@@ -157,9 +164,11 @@ impl State {
         }
     }
 
-    pub(super) fn report_remote_skipped(&mut self, skipped: usize) {
-        if skipped != 0 {
-            let message = format!("Skipped {skipped} image(s) on network shares.");
+    /// The few-second warning that network shares are being accessed, without gating
+    /// the import on an answer.
+    pub(super) fn report_remote_rows(&mut self, count: usize) {
+        if count != 0 {
+            let message = format!("Opening {count} image(s) on network shares.");
             self.notice = Some(match self.notice.take() {
                 Some(other) => format!("{other} {message}"),
                 None => message,
@@ -187,19 +196,28 @@ impl State {
         let rows = prep::playlist(path, &self.photos.formats)?;
         // Every row is a file, a missing path or a skipped one, so the original count is
         // their sum: an empty playlist still clears, an all-missing one leaves the rows.
-        let original_count = rows.files.len() + rows.skipped + rows.missing + rows.remote_skipped;
+        let original_count = rows.files.len() + rows.skipped + rows.missing;
         let loaded = !rows.files.is_empty() || original_count == 0;
         self.report_skipped(rows.skipped);
         if loaded {
             self.photos = PhotoList::empty();
             self.photos.files = rows.files;
+            // The saved metadata rides along as written; the image's own play
+            // is where it is checked against the live file.
+            crate::playlist::seed_saved(&self.photos, rows.saved);
             self.load_current();
             if self.message.is_none() {
-                self.message = Some(format!(
+                // A notice, so it expires on its own timer and merges with whatever
+                // the open already reported.
+                let opened = format!(
                     "Opened {} images from {}",
                     self.photos.len(),
                     path.display()
-                ));
+                );
+                self.notice = Some(match self.notice.take() {
+                    Some(other) => format!("{other} {opened}"),
+                    None => opened,
+                });
             }
         }
         if rows.missing != 0 {
@@ -209,14 +227,26 @@ impl State {
                 None => warning,
             });
         }
-        self.report_remote_skipped(rows.remote_skipped);
+        self.report_remote_rows(rows.remote);
         Ok(if loaded { self.photos.len() } else { 0 })
     }
 
-    /// Writes the rows, in the order they are shown, to a `.rgpl` file.
+    /// Writes the rows, in the order they are shown, to a `.rgpl` file. A row the viewer
+    /// has metadata for carries it after its path; the others stay plain paths.
     pub fn save_playlist(&mut self, path: &Path) -> Result<usize, String> {
-        let count = rgpl::write_file(path, self.photos.visible_rows())?;
-        self.message = Some(format!("Saved {} rows to {}", count, path.display()));
+        // The details the background pass collected, per shown row; a row it never
+        // reached saves the plain path a save has always written.
+        let rows: Vec<(PathBuf, Option<photo::Details>)> = self
+            .photos
+            .visible_rows()
+            .map(|file| (file.clone(), crate::playlist::details_of(file)))
+            .collect();
+        let count = rgpl::write_file_with_details(
+            path,
+            rows.iter().map(|(file, details)| (file, details.as_ref())),
+        )?;
+        // A notice, so it expires on its own timer.
+        self.notice = Some(format!("Saved {} rows to {}", count, path.display()));
         Ok(count)
     }
 

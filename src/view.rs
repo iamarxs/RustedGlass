@@ -276,8 +276,8 @@ pub fn refresh_navigation(hwnd: HWND) {
 pub fn expire_notice(hwnd: HWND) {
     unsafe {
         arm(hwnd, NOTICE_TIMER, 2800);
+        w32::invalidate(hwnd);
     }
-    playlist::invalidate();
     accessibility::announce_status(hwnd);
 }
 

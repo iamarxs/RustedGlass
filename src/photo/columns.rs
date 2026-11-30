@@ -1,12 +1,10 @@
-//! The playlist columns: the column model, per-file details, and sort keys.
+//! The playlist columns: the column model, sort keys, and the local date text.
 //!
-//! `Details` is one bounded read per file: filesystem fields plus the image
-//! header, mirroring the limits `metadata.rs` uses for Image Info.
+//! `Details` — one bounded read per file: filesystem fields plus the image
+//! header — lives in the child module `entry`.
 
 use std::borrow::Cow;
 use std::ffi::OsStr;
-use std::fs::{self, File};
-use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use windows::core::PCWSTR;
@@ -14,22 +12,22 @@ use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTimeEx};
 use windows::Win32::UI::Shell::StrCmpLogicalW;
 
+mod entry;
 mod header;
 mod image_type;
 mod jpeg_header;
 #[cfg(test)]
 mod jpeg_tests;
+#[cfg(test)]
+mod tests;
 
 const MAX_METADATA_INPUT: u64 = 64 * 1024 * 1024;
 const MAX_METADATA_ALLOC: u64 = 32 * 1024 * 1024;
 
-/// The cheap filesystem fields of one file, taken in a single stat.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct FileFacts {
-    pub(crate) size: u64,
-    /// Modification time as Windows FILETIME ticks, including subsecond resolution.
-    pub(crate) modified: u64,
-}
+pub(crate) use entry::{Details, FileFacts};
+// Only the test build reads this path; the lint cannot see the re-export's consumer.
+#[allow(unused_imports)]
+pub(crate) use entry::facts_of;
 
 /// The columns of the playlist view, in the order they appear in the menu.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -174,82 +172,6 @@ impl SortKey {
     }
 }
 
-/// The fields the columns show for one file.
-#[derive(Clone, Default)]
-pub(crate) struct Details {
-    pub(crate) width: Option<u32>,
-    pub(crate) height: Option<u32>,
-    /// Detected image format, or the extension when the header did not say.
-    pub(crate) image_type: Option<Cow<'static, str>>,
-    pub(crate) size: Option<u64>,
-    /// Modification time as Windows FILETIME ticks, including subsecond resolution.
-    pub(crate) modified: Option<u64>,
-    header_attempted: bool,
-}
-
-impl Details {
-    /// The stat fields only, as a seeded row looks before its header was read.
-    pub(crate) fn from_facts(facts: FileFacts) -> Self {
-        Self {
-            size: Some(facts.size),
-            modified: Some(facts.modified),
-            ..Self::default()
-        }
-    }
-
-    /// The filesystem fields when both were read, for a caller reusing one stat.
-    pub(crate) fn facts(&self) -> Option<FileFacts> {
-        let size = self.size?;
-        let modified = self.modified?;
-        Some(FileFacts { size, modified })
-    }
-
-    /// True once a header read was tried, even when it found nothing usable.
-    pub(crate) fn header_read(&self) -> bool {
-        self.header_attempted
-    }
-
-    /// The stat fields when given, otherwise one stat of the file; the image header
-    /// only when asked, within the same limits Image Info uses.
-    pub(crate) fn read_with_facts(
-        path: &Path,
-        facts: Option<FileFacts>,
-        read_header: bool,
-    ) -> Self {
-        let file = read_header.then(|| File::open(path).ok()).flatten();
-        let facts = facts.or_else(|| match &file {
-            Some(file) => file.metadata().ok().and_then(file_facts),
-            None => fs::metadata(path).ok().and_then(file_facts),
-        });
-        let mut read = Self {
-            image_type: facts.is_some().then(|| image_type::extension(path)),
-            size: facts.map(|facts| facts.size),
-            modified: facts.map(|facts| facts.modified),
-            header_attempted: read_header,
-            ..Self::default()
-        };
-        if let Some(file) = file.filter(|_| facts.is_some()) {
-            read.header(path, file);
-        }
-        read
-    }
-
-    /// One bounded read: filesystem fields always, the image header within the same
-    /// limits Image Info uses.
-    #[cfg(test)]
-    pub(crate) fn read(path: &Path) -> Self {
-        Self::read_with_facts(path, None, true)
-    }
-}
-
-/// One stat: the filesystem fields of an existing file.
-fn file_facts(stat: fs::Metadata) -> Option<FileFacts> {
-    stat.is_file().then(|| FileFacts {
-        size: stat.len(),
-        modified: stat.last_write_time(),
-    })
-}
-
 /// Local date and time for the file's modification timestamp.
 fn local_date_text(ticks: u64) -> String {
     let file_time = FILETIME {
@@ -268,6 +190,3 @@ fn local_date_text(ticks: u64) -> String {
         system.wYear, system.wMonth, system.wDay, system.wHour, system.wMinute
     )
 }
-
-#[cfg(test)]
-mod tests;
