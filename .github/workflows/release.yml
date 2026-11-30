@@ -26,7 +26,8 @@ jobs:
             "https://github.com/RustSec/rustsec/releases/download/cargo-audit/v0.23.0/$archive.tgz" -o "$archive.tgz"
           printf '%s  %s\n' 'b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59' "$archive.tgz" | sha256sum --check
           tar -xzf "$archive.tgz"
-          "./$archive/cargo-audit" audit --file "$GITHUB_WORKSPACE/Cargo.lock" --target-arch x86_64 --target-os windows
+          "./$archive/cargo-audit" audit --file "$GITHUB_WORKSPACE/Cargo.lock" \
+            --target-arch x86_64 --target-os windows
 
   build:
     runs-on: windows-2025

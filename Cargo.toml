@@ -29,7 +29,7 @@ image = { version = "0.25", default-features = false, features = [
     "ff",
 ] }
 
-ed25519-dalek = { version = "2.2", features = ["pem"] }
+ed25519-dalek = { version = "3.0", features = ["pem"] }
 sha2 = "0.10"
 zip = { version = "9.0.5", default-features = false, features = [
     "deflate-flate2",
