@@ -88,9 +88,11 @@ The development followed an orchestrator/subagent model, where I planned the wor
 
 The viewer itself is 100% private, telemetry free and uses no AI. The only cloud service is the manually triggerable update check directly from GitHub.
 
-## Screenshot
+## ScreenshotS
 
 ![RustedGlass screenshot](assets/RustedGlass-Screenshot.png)
+
+![Playlist view screenshot](assets/RustedGlass-Screenshot-Playlist.png)
 
 ## MIT License
 
