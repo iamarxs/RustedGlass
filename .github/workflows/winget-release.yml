@@ -1,0 +1,15 @@
+name: Publish to WinGet
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  winget:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: vedantmgoyal9/winget-releaser@main
+        with:
+          identifier: iamarxs.RustedGlass
+          installers-regex: '\.zip$'
+          token: ${{ secrets.WINGET_TOKEN }}
