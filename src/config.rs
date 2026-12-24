@@ -15,6 +15,8 @@ pub const CONFIG_CMD_PREFIX: &str = "-p:";
 pub const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 pub const ALWAYS_MAXIMIZED: &str = "EnableMainWindowMaximized";
 pub const FILES_MAXIMIZED: &str = "OpenImagesMaximized";
+pub const LAST_SESSION_IMAGE: &str = "LastSessionImage";
+pub const LAST_SESSION_PLAYLIST: &str = "RustedGlass last session.rgpl";
 /// The settings format this build writes; a save stamps it into `_Metadata`.
 pub const SPEC_VERSION: f64 = 1.1;
 /// The oldest file this build still reads silently: anything at or above it only
@@ -198,6 +200,14 @@ impl Config {
 
         Value::Object(object)
     }
+}
+
+/// The named playlist that holds the last session next to the executable.
+pub fn session_playlist_path() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .map(|path| path.canonicalize().unwrap_or(path))
+        .and_then(|path| path.parent().map(|dir| dir.join(LAST_SESSION_PLAYLIST)))
 }
 
 /// The `PATH` argument: the first argument that does not start with a dash.

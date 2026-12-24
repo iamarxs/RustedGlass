@@ -17,6 +17,7 @@ fn defaults_are_as_expected() {
     assert_eq!(knobs.zoom_mode, ZoomMode::AutoZoom);
     assert!(knobs.loop_back, "EnableLoopBackNavigation is on by default");
     assert!(!knobs.random_order);
+    assert!(!knobs.continue_from_last_time);
     assert!(knobs.loop_slideshow);
     assert_eq!(knobs.slideshow_seconds, 5);
     assert_eq!(knobs.slideshow_seconds_to, 5);
@@ -54,6 +55,43 @@ fn only_startup_image_and_playlist_files_use_the_maximize_preference() {
     assert!(load(&image));
     assert!(load(&folder));
     assert!(State::new(config, &[]).start_maximized);
+}
+
+#[test]
+fn continuation_restores_the_previous_list_unless_a_path_is_given() {
+    let dir = import_test_dir("continue-from-last-time");
+    let previous_dir = dir.join("previous");
+    let explicit_dir = dir.join("explicit");
+    std::fs::create_dir_all(&previous_dir).unwrap();
+    std::fs::create_dir_all(&explicit_dir).unwrap();
+    let first = test_image(&previous_dir, "first.ppm");
+    let second = test_image(&previous_dir, "second.ppm");
+    let explicit = test_image(&explicit_dir, "explicit.ppm");
+    let config = dir.join("rgconfig.json");
+    std::fs::write(&config, r#"{"EnableContinueFromLastTime":true}"#).unwrap();
+    let session = crate::config::session_playlist_path().unwrap();
+
+    let mut previous = State::new(config.clone(), &[]);
+    previous.photos.files = vec![first.clone(), second.clone()];
+    previous.photos.index = 1;
+    assert_eq!(previous.save_last_session(), Ok(2));
+    previous.config.save_user().unwrap();
+    assert!(session.is_file());
+    assert_eq!(
+        Config::load(config.clone(), &[]).get_str(crate::config::LAST_SESSION_IMAGE, ""),
+        second.to_string_lossy(),
+    );
+
+    let restored = State::new(config.clone(), &[]);
+    assert_eq!(restored.photos.files, [first, second.clone()]);
+    assert_eq!(restored.photos.current(), Some(&second));
+
+    let explicit_arg = explicit.to_string_lossy().into_owned();
+    let opened = State::new(config, &[explicit_arg]);
+    assert_eq!(opened.photos.files, [explicit]);
+
+    std::fs::remove_file(session).ok();
+    std::fs::remove_dir_all(dir).ok();
 }
 
 #[test]

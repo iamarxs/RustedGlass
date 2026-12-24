@@ -59,6 +59,8 @@ pub struct Knobs {
     pub show_toolbar: bool,
     /// Pick images at random during navigation and slideshows.
     pub random_order: bool,
+    /// Restore the image list saved when the app last closed.
+    pub continue_from_last_time: bool,
     /// Where `M` moves the shown file to. Empty means `M` does nothing.
     pub move_to: PathBuf,
 }
@@ -94,6 +96,7 @@ impl Knobs {
             // The tool bar is the app's main control, so it is shown until the settings say otherwise.
             show_toolbar: config.get_bool("EnableToolBar", true),
             random_order: config.get_bool("EnableRandomDisplayOrder", false),
+            continue_from_last_time: config.get_bool("EnableContinueFromLastTime", false),
             move_to: PathBuf::from(config.get_str("MoveToFolder", "")),
         }
     }
@@ -267,15 +270,30 @@ impl State {
             navigation_pending: false,
         };
 
-        // A path on the command line, or dropped on the window, becomes the playlist. A `.rgpl`
-        // file is a list of paths, so it is read as one. With the worker, the preparation
-        // runs on its lane and the resulting rows replace the list once they arrive.
+        // An explicit startup path wins; otherwise the saved session can provide the playlist.
+        // A `.rgpl` file is a list of paths, so it is read as one. With the worker, the
+        // preparation runs on its lane and the resulting rows replace the list once they arrive.
+        let target_path = target_path(args).map(PathBuf::from);
+        let session_path = state
+            .knobs
+            .continue_from_last_time
+            .then(crate::config::session_playlist_path)
+            .flatten()
+            .filter(|path| path.is_file());
+        let restoring_session = target_path.is_none() && session_path.is_some();
+        let startup_path = target_path.or(session_path);
         let mut prepared_on_lane = false;
-        if let Some(arg) = target_path(args) {
+        if let Some(arg) = startup_path.as_deref() {
             let absolute = std::path::absolute(arg).ok();
-            let path = absolute.as_deref().unwrap_or_else(|| Path::new(arg));
+            let path = absolute.as_deref().unwrap_or(arg);
             let playlist = rgpl::is_playlist_file(path);
             let image = photo::is_image_file(path, &state.photos.formats);
+            if restoring_session {
+                let active = state.config.get_str(crate::config::LAST_SESSION_IMAGE, "");
+                if !active.is_empty() {
+                    state.startup_select = Some(PathBuf::from(active));
+                }
+            }
             let maximize = state.config.get_bool(crate::config::FILES_MAXIMIZED, false);
             let metadata = if !playlist || maximize {
                 path.metadata().ok()

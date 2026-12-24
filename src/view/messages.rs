@@ -315,6 +315,9 @@ pub(super) unsafe extern "system" fn wndproc(
                 // Settings the user changed while the window was open survive the next start.
                 state::with_state(|state| {
                     state.worker.take();
+                    if state.knobs.continue_from_last_time {
+                        let _ = state.save_last_session();
+                    }
                     if !(state.start_maximized && IsZoomed(hwnd).as_bool()) {
                         state
                             .config

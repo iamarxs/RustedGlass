@@ -212,6 +212,11 @@ impl State {
         if loaded {
             self.photos = PhotoList::empty();
             self.photos.files = rows.files;
+            if let Some(active) = self.startup_select.take() {
+                if let Some(index) = self.photos.files.iter().position(|path| path == &active) {
+                    self.photos.index = index;
+                }
+            }
             // The saved metadata rides along as written; the image's own play
             // is where it is checked against the live file.
             crate::playlist::seed_saved(&self.photos, rows.saved);
@@ -239,6 +244,21 @@ impl State {
         }
         self.report_remote_rows(rows.remote);
         Ok(if loaded { self.photos.len() } else { 0 })
+    }
+
+    /// Saves the visible playlist and selected image as the next session.
+    pub(crate) fn save_last_session(&mut self) -> Result<usize, String> {
+        let path = crate::config::session_playlist_path()
+            .ok_or_else(|| "Could not locate the executable folder".to_string())?;
+        let count = self.save_playlist(&path)?;
+        let active = self
+            .photos
+            .current()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.config
+            .set(crate::config::LAST_SESSION_IMAGE, Value::String(active));
+        Ok(count)
     }
 
     /// Writes the rows, in the order they are shown, to a `.rgpl` file. A row the viewer

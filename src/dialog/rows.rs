@@ -73,6 +73,13 @@ pub(super) const ROWS: &[Row] = &[
         default: "false",
     },
     Row {
+        key: "EnableContinueFromLastTime",
+        label: "Resume last session",
+        tooltip: "Restore the previous image list and selected image when RustedGlass starts",
+        kind: Kind::CheckBox,
+        default: "false",
+    },
+    Row {
         key: "EnableLoopBackNavigation",
         label: "Loop image navigation",
         tooltip: "Wrap back to the other end of the image list in both directions during sequential navigation",
