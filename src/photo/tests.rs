@@ -27,7 +27,8 @@ use crate::w32::file_name;
 fn format_list_covers_only_enabled_decoders() {
     let formats = image_formats();
     assert!(formats.contains(&".jpg".to_string()));
-    assert!(!formats.contains(&".heic".to_string()));
+    assert!(formats.contains(&".heic".to_string()), "HEIC decodes through WIC");
+    assert!(formats.contains(&".heif".to_string()));
     assert_eq!(formats.len(), IMAGE_FORMATS.split(';').count());
 }
 

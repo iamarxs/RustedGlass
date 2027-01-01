@@ -1,10 +1,11 @@
 //! Turning image files into pixels: full images and animation frames.
 //!
-//! Uses the `image` crate, so the formats `photo.rs` lists but `image` does not decode
-//! (RAW, HEIC, JXL, SVG) are reported as errors.
+//! The `image` crate for raster formats, WIC for HEIC/HEIF photos (`heic.rs`); what neither
+//! decodes (RAW, JXL, SVG) is reported as an error.
 
 use image::ImageDecoder;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 /// Decoded pixels, top-down RGBA8, the form the Win32 scaler needs.
@@ -46,7 +47,25 @@ fn check_dimensions(path: &Path, decoder: &impl image::ImageDecoder) -> Result<(
         .map_err(|error| format!("{path:?}: {error}"))
 }
 
+/// HEIF brands a HEIC/HEIF container can carry: ISO base-media files start with an `ftyp`
+/// box, bytes 8..12 holding the primary brand. Sniffing the content rather than the
+/// extension keeps mislabelled files honest.
+const HEIF_BRANDS: [&str; 10] = [
+    "heic", "heix", "hevc", "hevx", "heca", "hecs", "heos", "hems", "mif1", "msf1",
+];
+
+fn is_heif(path: &Path) -> bool {
+    let mut head = [0u8; 12];
+    let Ok(12) = fs::File::open(path).and_then(|mut file| file.read(&mut head)) else {
+        return false;
+    };
+    &head[4..8] == b"ftyp" && HEIF_BRANDS.contains(&str::from_utf8(&head[8..]).unwrap_or(""))
+}
+
 fn load_rgba(path: &Path) -> Result<image::RgbaImage, String> {
+    if is_heif(path) {
+        return heic::load(path);
+    }
     let mut reader = image::ImageReader::open(path)
         .map_err(|e| format!("{path:?}: {e}"))?
         .with_guessed_format()
@@ -217,6 +236,9 @@ fn anim_frames(
 
 /// Sizes and buffers for one image, checked before allocation.
 mod budget;
+
+/// HEIC/HEIF photos, decoded by the OS through WIC.
+mod heic;
 
 /// Reduced-resolution JPEG drafts, decoded first for huge images.
 pub(crate) mod scaled;

@@ -1,6 +1,6 @@
 [package]
 name = "rustedglass"
-version = "1.1.3"
+version = "1.1.4"
 edition = "2021"
 license = "MIT"
 description = "RustedGlass image viewer, made with Rust."
@@ -28,6 +28,8 @@ image = { version = "0.25", default-features = false, features = [
     "exr",
     "ff",
 ] }
+# Reduced-IDCT JPEG drafts for huge images; the lock already carries it for `image`.
+zune-jpeg = "0.5"
 
 ed25519-dalek = { version = "3.0", features = ["pem"] }
 sha2 = "0.10"
@@ -40,6 +42,7 @@ windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Imaging",
     "Win32_Storage_FileSystem",
     "Win32_System_LibraryLoader",
     "Win32_UI_Input_KeyboardAndMouse",
@@ -49,6 +52,7 @@ windows = { version = "0.61", features = [
     "Win32_UI_Controls",
     "Win32_UI_Accessibility",
     "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",
     "Win32_System_Variant",
     "Win32_System_Console",

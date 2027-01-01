@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const IMAGE_FORMATS: &str = ".apng;.bmp;.dds;.exr;.farbfeld;.ff;.gif;.gifv;.hdr;.ico;.jfif;.jpe;.jpeg;.jpg;.pam;.pbm;.pgm;.png;.pnm;.ppm;.qoi;.tga;.tif;.tiff;.webp";
+pub const IMAGE_FORMATS: &str = ".apng;.bmp;.dds;.exr;.farbfeld;.ff;.gif;.gifv;.hdr;.heic;.heif;.ico;.jfif;.jpe;.jpeg;.jpg;.pam;.pbm;.pgm;.png;.pnm;.ppm;.qoi;.tga;.tif;.tiff;.webp";
 
 /// Extensions with a leading dot, lower-cased.
 pub fn image_formats() -> Vec<String> {

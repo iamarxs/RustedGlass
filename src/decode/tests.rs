@@ -417,3 +417,29 @@ fn the_image_budget_counts_every_buffer_with_checked_arithmetic() {
     assert!(budget::check(32768, 16384, 32768 * 16384 * 16).is_err());
 }
 
+
+#[test]
+fn heif_files_are_recognised_by_content() {
+    let heic = crate::test_path("sniff.heic");
+    fs::write(&heic, b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1ms1a").unwrap();
+    assert!(is_heif(&heic));
+    let plain = crate::test_path("sniff.jpg");
+    fs::write(&plain, b"\xff\xd8\xff\xe0\x00\x10JFIF\x00").unwrap();
+    assert!(!is_heif(&plain));
+    fs::remove_file(&heic).ok();
+    fs::remove_file(&plain).ok();
+}
+
+#[test]
+fn a_heic_photo_decodes_through_wic() {
+    // A real HEIC lives on the shelf drive; the test skips itself where it is absent.
+    let path = Path::new("E:/shelf-christmas-decoration.heic");
+    if !path.exists() {
+        eprintln!("skipping: {path:?} not present");
+        return;
+    }
+    let decoded = decode(path).unwrap();
+    assert_eq!((decoded.width, decoded.height), (4000, 3000));
+    assert_eq!(decoded.rgba.len(), 4000 * 3000 * 4);
+    assert!(decoded.rgba.iter().any(|&b| b != 0), "not a blank frame");
+}

@@ -45,7 +45,7 @@ You can check for and automatically update signed releases from **About RustedGl
 
 Settings lets you enable drag-to-pan and set a fixed or random slideshow interval. You can loop the slideshow and let animated GIF, APNG, and WebP images finish a cycle before advancing. **Ctrl + A** toggles random browsing and slideshow order while keeping playlist rows in place.
 
-**Supported formats** include JPEG, PNG, WebP, TIFF, BMP, GIF, ICO, QOI, TGA, DDS, Radiance HDR, OpenEXR, Farbfeld, and Netpbm, including APNG and animated WebP.
+**Supported formats** include JPEG, PNG, WebP, TIFF, BMP, GIF, ICO, QOI, TGA, DDS, Radiance HDR, OpenEXR, Farbfeld, Netpbm, and HEIC/HEIF photos, including APNG and animated WebP.
 
 ## Working with playlists
 
