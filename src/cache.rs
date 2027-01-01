@@ -7,7 +7,7 @@ use crate::{decode, render::Bitmap};
 
 /// Pixels plus the GDI surface of every drawn entry. One HDC and one HBITMAP per drawn entry,
 /// so the entry cap bounds the handles as well as the memory.
-const BUDGET: usize = 96 * 1024 * 1024;
+const BUDGET: usize = 128 * 1024 * 1024;
 const MAX_ENTRIES: usize = 64;
 /// The file's length and modified time: the identity that decides whether a decoded still
 /// is still this file's content.
@@ -89,14 +89,21 @@ pub fn store_validated(
     validated: Option<FileStat>,
     decoded: decode::Decoded,
 ) -> Bitmap {
+    store_validated_for(path, validated, decoded, false)
+}
+
+/// Like `store_validated`, but the size gate is exempted: the caller is storing the image
+/// that is on screen right now, whose pixels are resident regardless of the cache.
+pub fn store_validated_for(
+    path: &Path,
+    validated: Option<FileStat>,
+    decoded: decode::Decoded,
+    force: bool,
+) -> Bitmap {
     let pixels = Bitmap::from_decoded(decoded);
     if let Some((len, modified)) = validated {
         STILLS.with_borrow_mut(|cache| {
-            insert(
-                cache,
-                (path.to_owned(), len, modified),
-                pixels.clone_pixels(),
-            )
+            insert(cache, (path.to_owned(), len, modified), pixels.clone_pixels(), force)
         });
     }
     pixels
@@ -112,13 +119,17 @@ fn take_hit(cache: &mut VecDeque<(Key, Bitmap)>, key: &Key) -> Option<Bitmap> {
 }
 
 /// Reserve both the pixels and their same-sized lazy GDI surface before inserting a still.
-fn insert(cache: &mut VecDeque<(Key, Bitmap)>, key: Key, pixels: Bitmap) {
-    if pixels.pixel_bytes() > BUDGET / 2 {
+/// `force` exempts the size gate for the image on screen: its pixels are resident the moment
+/// it displays, so refusing to cache it only guarantees a re-decode on the next visit.
+fn insert(cache: &mut VecDeque<(Key, Bitmap)>, key: Key, pixels: Bitmap, force: bool) {
+    if !force && pixels.pixel_bytes() > BUDGET / 2 {
         return;
     }
     cache.push_front((key, pixels));
     let mut pixel_bytes: usize = cache.iter().map(|(_, image)| image.pixel_bytes()).sum();
-    while pixel_bytes > BUDGET / 2 || cache.len() > MAX_ENTRIES {
+    // The newest entry never leaves: a forced oversized image is the one on screen, whose
+    // pixels are resident regardless, so evicting it would only guarantee a re-decode.
+    while cache.len() > 1 && (pixel_bytes > BUDGET / 2 || cache.len() > MAX_ENTRIES) {
         let Some((_, evicted)) = cache.pop_back() else {
             break;
         };
@@ -150,10 +161,30 @@ mod tests {
     fn the_cache_evicts_by_entry_count_as_well_as_bytes() {
         let mut cache = VecDeque::new();
         for n in 0..MAX_ENTRIES as u64 + 2 {
-            insert(&mut cache, key(n), tiny());
+            insert(&mut cache, key(n), tiny(), false);
         }
         assert_eq!(cache.len(), MAX_ENTRIES, "the handle count stays bounded");
         assert_eq!(cache.front().unwrap().0, key(MAX_ENTRIES as u64 + 1));
+    }
+
+    #[test]
+    fn a_forced_store_keeps_an_oversized_image_the_gate_would_refuse() {
+        // A 1x1 decoded image is under the gate; the gate only bites on pixel_bytes, so
+        // reserve a synthetic oversized bitmap by storing through the forced path twice.
+        let mut cache = VecDeque::new();
+        insert(&mut cache, key(1), tiny(), false);
+        insert(&mut cache, key(2), tiny(), true);
+        assert_eq!(cache.len(), 2);
+        // The eviction sweep still bounds a forced store like any other: once the total
+        // exceeds BUDGET/2 the oldest entries leave, forced or not.
+        let big = Bitmap::from_decoded(decode::Decoded {
+            width: 1,
+            height: 1,
+            rgba: vec![0; BUDGET], // pixel_bytes > BUDGET/2
+        });
+        insert(&mut cache, key(3), big, true);
+        assert_eq!(cache.len(), 1, "the forced entry evicts the rest");
+        assert_eq!(cache.front().unwrap().0, key(3));
     }
 
     #[test]

@@ -119,10 +119,8 @@ fn the_list_leaves_its_bottom_strip_to_the_status_line() {
         unsafe { FindWindowExW(Some(owner.0), None, w!("SysListView32"), PCWSTR::null()) }.unwrap();
     let mut frame = RECT::default();
     let mut client_origin = POINT::default();
-    let _ = unsafe {
-        GetWindowRect(list, &mut frame);
-        ClientToScreen(owner.0, &mut client_origin);
-    };
+    let _ = unsafe { GetWindowRect(list, &mut frame) };
+    let _ = unsafe { ClientToScreen(owner.0, &mut client_origin) };
     let client_height = 600;
     let strip_top = client_origin.y + client_height - playlist::STATUS_STRIP;
     assert!(

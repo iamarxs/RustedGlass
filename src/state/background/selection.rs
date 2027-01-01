@@ -21,7 +21,14 @@ impl State {
                     // its stat and no further stat of our own.
                     let validated = eligible.then_some(identity).flatten();
                     let (width, height) = (image.width, image.height);
-                    self.bitmap = Some(crate::cache::store_validated(&path, validated, image));
+                    // The image on screen: its pixels are resident whether or not the cache
+                    // keeps them, so a huge one is stored regardless of the size gate.
+                    self.bitmap = Some(crate::cache::store_validated_for(
+                        &path,
+                        validated,
+                        image,
+                        true,
+                    ));
                     if let Some(stat) = validated {
                         // The play is the one moment a playlist's saved metadata is
                         // checked: the decode just read the file.
@@ -68,6 +75,13 @@ impl State {
                     crate::playlist::played(path, width, height, stat);
                 }
                 self.show_frame(frame);
+            }
+            OpenedOutcome::Draft { image } => {
+                // A draft of a huge JPEG shows at once; the full decode's Still
+                // for the same generation replaces it, so the load stays pending.
+                self.animated_selection = false;
+                self.load_pending = true;
+                self.show_frame(decode::AnimFrame { image, delay_ms: 0 });
             }
             OpenedOutcome::Failed { error } => {
                 self.animated_selection = false;

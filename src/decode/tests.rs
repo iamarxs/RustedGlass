@@ -408,11 +408,12 @@ fn the_image_budget_counts_every_buffer_with_checked_arithmetic() {
         "an overflowed size is never accepted"
     );
 
-    // 8192x4096 pixels peaks at exactly the 512 MiB budget; one more row is refused.
+    // 32768x16384 pixels peaks at exactly the 8 GiB budget; one more row is refused.
     assert_eq!(budget::MAX_BUDGET % 16, 0);
-    assert!(budget::check(8192, 4096, 8192 * 4096).is_ok());
-    let error = budget::check(8192, 4097, 8192 * 4097).unwrap_err();
-    assert!(error.contains("512 MiB"), "{error}");
+    assert!(budget::check(32768, 16384, 32768 * 16384).is_ok());
+    let error = budget::check(32768, 16385, 32768 * 16385).unwrap_err();
+    assert!(error.contains("8192 MiB"), "{error}");
     assert!(budget::check(MAX_DIMENSION, MAX_DIMENSION, 0).is_err());
-    assert!(budget::check(8192, 4096, 8192 * 4096 * 16).is_err());
+    assert!(budget::check(32768, 16384, 32768 * 16384 * 16).is_err());
 }
+

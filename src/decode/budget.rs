@@ -7,8 +7,9 @@
 //! The viewer's buffers are checked here because every `Decoded` the viewer draws comes from
 //! this module.
 
-/// App-controlled cap on the full-image buffers that can exist at one time.
-pub const MAX_BUDGET: u64 = 512 * 1024 * 1024;
+/// App-controlled cap on the full-image buffers that can exist at one time. 8 GiB covers a
+/// 31286x11000 panorama (344 MP peaks at 5.5 GiB) with headroom.
+pub const MAX_BUDGET: u64 = 8 * 1024 * 1024 * 1024;
 
 /// RGBA bytes per pixel in one buffer.
 const BYTES_PER_PIXEL: u64 = 4;

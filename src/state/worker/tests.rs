@@ -592,3 +592,67 @@ fn a_linked_playlist_row_opens_like_a_normal_row() {
 
     fs::remove_dir_all(directory).ok();
 }
+
+#[test]
+fn a_huge_jpeg_arrives_draft_then_still() {
+    let path = crate::test_path("worker-huge.jpg");
+    // 67.1 MP: exactly the draft threshold, small enough that the fixture builds.
+    let image = image::RgbImage::from_pixel(8192, 8192, image::Rgb([200, 40, 40]));
+    image::codecs::jpeg::JpegEncoder::new(fs::File::create(&path).unwrap())
+        .encode_image(&image)
+        .unwrap();
+    drop(image);
+
+    let worker = Worker::new(&photo::image_formats());
+    let generation = worker.open(path.clone(), None).unwrap();
+
+    // The reduced draft arrives first, at an eighth of each coded side.
+    match next_event_slow(&worker) {
+        Event::Opened {
+            generation: live,
+            outcome: OpenedOutcome::Draft { image },
+            ..
+        } => {
+            assert_eq!(live, generation, "the draft carries its request's generation");
+            assert_eq!((image.width, image.height), (1024, 1024), "an eighth of each side");
+            // A solid file drafts solid, within the codec's round-trip tolerance.
+            let first = &image.rgba[..4];
+            assert!(
+                image.rgba.chunks_exact(4).all(|px| px == first),
+                "a solid file stays solid through the draft"
+            );
+            for (got, want) in first.iter().zip([200u8, 40, 40, 255]) {
+                assert!(got.abs_diff(want) <= 2, "the colour survives the round trip");
+            }
+        }
+        _ => panic!("the huge file did not arrive draft-first"),
+    }
+
+    // The full decode follows in the same lane as the Still for the same generation.
+    match next_event_slow(&worker) {
+        Event::Opened {
+            generation: live,
+            outcome: OpenedOutcome::Still { image, .. },
+            ..
+        } => {
+            assert_eq!(live, generation, "the still carries the same generation");
+            assert_eq!((image.width, image.height), (8192, 8192));
+        }
+        _ => panic!("the full decode did not follow the draft"),
+    }
+    drop(worker);
+    fs::remove_file(&path).ok();
+}
+
+/// The next finished event, waiting up to four minutes: the huge fixtures decode
+/// slowly in a debug build, far past `next_event`'s ten seconds.
+pub(super) fn next_event_slow(worker: &Worker) -> Event {
+    let deadline = Instant::now() + Duration::from_secs(240);
+    loop {
+        if let Some(event) = worker.next_event() {
+            return event;
+        }
+        assert!(Instant::now() < deadline, "no event arrived within 240s");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

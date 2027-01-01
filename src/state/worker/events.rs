@@ -21,6 +21,9 @@ pub enum OpenedOutcome {
     AnimatedFirst {
         frame: AnimFrame,
     },
+    /// A reduced-resolution draft of a huge JPEG, shown while the full decode
+    /// continues; the `Still` for the same generation follows and replaces it.
+    Draft { image: Decoded },
     Failed {
         error: String,
     },

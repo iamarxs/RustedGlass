@@ -325,3 +325,48 @@ fn startup_playlist_keeps_file_order_and_starts_the_slideshow_after_import() {
     drop(state);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn a_draft_shows_first_and_the_still_replaces_it() {
+    let mut state = State::new(crate::test_path("unused-config.json"), &[]);
+    let path = crate::test_path("draft-then-still.png");
+    std::fs::write(&path, b"decoded while showing").unwrap();
+    state.photos.files = vec![path.clone()];
+    state.selection = 3;
+    state.load_pending = true;
+    let identity = crate::cache::stat(&path);
+    let draft = crate::decode::Decoded {
+        width: 2,
+        height: 1,
+        rgba: vec![1, 2, 3, 255, 4, 5, 6, 255],
+    };
+
+    assert!(state.apply_event(Event::Opened {
+        generation: 3,
+        identity,
+        outcome: OpenedOutcome::Draft { image: draft },
+    }));
+    let bitmap = state.bitmap.as_ref().unwrap();
+    assert_eq!((bitmap.width, bitmap.height), (2, 1), "the draft shows at once");
+    assert_eq!(state.file_size, std::fs::metadata(&path).ok().map(|m| m.len()));
+    assert!(state.load_pending, "the full decode is still owed");
+
+    let still = crate::decode::to_decoded(::image::RgbaImage::from_pixel(
+        4,
+        2,
+        ::image::Rgba([9, 8, 7, 255]),
+    ));
+    assert!(state.apply_event(Event::Opened {
+        generation: 3,
+        identity,
+        outcome: OpenedOutcome::Still {
+            image: still,
+            eligible: true,
+        },
+    }));
+    let bitmap = state.bitmap.as_ref().unwrap();
+    assert_eq!((bitmap.width, bitmap.height), (4, 2), "the still replaces it");
+    assert!(!state.load_pending, "the load is over");
+
+    std::fs::remove_file(path).ok();
+}

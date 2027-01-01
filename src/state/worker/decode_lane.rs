@@ -20,6 +20,18 @@ pub(super) fn run(requests: &Lane<DecodeRequest>, events: &Lane<Event>, wake: &W
                     stream = None;
                     OpenedOutcome::Cached
                 } else {
+                    // A huge JPEG paints a reduced draft first; the full decode
+                    // that follows delivers the Still for the same generation.
+                    if let Some(image) = decode::scaled::draft(&path) {
+                        wake.deliver(
+                            events,
+                            Event::Opened {
+                                generation,
+                                identity: before,
+                                outcome: OpenedOutcome::Draft { image },
+                            },
+                        );
+                    }
                     match decode::open(&path) {
                         Ok(Opened::Still(image)) => {
                             stream = None;

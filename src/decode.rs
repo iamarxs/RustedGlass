@@ -22,8 +22,9 @@ pub fn decode(path: &Path) -> Result<Decoded, String> {
 /// budget, so a crafted header cannot ask for a multi-gigabyte allocation. The `image` crate's
 /// default limits cap allocations only, not dimensions, and `into_decoder` does not
 /// reserve-check the output buffer the way `ImageReader::decode` does — so the dimensions are
-/// checked here as well.
-const MAX_DIMENSION: u32 = 16384;
+/// checked here as well. 65536 is a sanity bound on the DIB's i32 extents; panoramas well
+/// past the old 16384 (a D3D texture limit, not a GDI one) display through StretchDIBits.
+const MAX_DIMENSION: u32 = 65536;
 
 fn limits() -> image::Limits {
     let mut limits = image::Limits::default();
@@ -216,6 +217,9 @@ fn anim_frames(
 
 /// Sizes and buffers for one image, checked before allocation.
 mod budget;
+
+/// Reduced-resolution JPEG drafts, decoded first for huge images.
+pub(crate) mod scaled;
 
 #[cfg(test)]
 mod tests;
