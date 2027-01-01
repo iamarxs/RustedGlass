@@ -5,6 +5,12 @@
 RustedGlass is a fast, portable, Rust-based Windows image viewer with a minimal interface that combines lightning-fast browsing with a lean memory footprint.
 
 ---
+#### RustedGlass reads 70 gigabytes worth of 48 000 images and lets you start browsing instantly
+
+https://github.com/user-attachments/assets/9c94c424-11fb-4571-8cba-714ac7e2aab6
+
+
+---
 
 ### 1.1.0 - Major update! Huge speed boost in handling large image collections. Playlist redesign allows you to see the images you're browsing. Triggerable auto-updates from the About dialog. Dozens of bugs and edge-cases squashed. Enjoy!
 
